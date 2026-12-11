@@ -1,0 +1,10 @@
+{
+  "id": "app.opentv.tv",
+  "version": "3.0.0",
+  "versionCode": 100,
+  "vendor": "OpenTV",
+  "type": "native",
+  "title": "OpenTV",
+  "bgColor": "#0c0b11",
+  "resolution": "1920x1080"
+}

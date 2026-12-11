@@ -1,0 +1,332 @@
+#include "core/app.h"
+#include "core/keys.h"
+#include "core/tmdb.h"
+#include "core/xtream.h"
+#include "platform/plat.h"
+#include "screens/player.h"
+#include "ui/gfx.h"
+#include "ui/glass.h"
+#include "ui/img.h"
+#include "ui/text.h"
+#include "ui/sound.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static OtvItem curItem;
+static TmdbMovieDetails tmdbDet;
+static int hasTmdb = 0;
+static int loadingTmdb = 0;
+
+static OtvSeriesInfo *serInfo = NULL;
+static int loadingSeries = 0;
+static int seasonIdx = 0;
+static int epIdx = 0;
+static float epScrollY = 0.0f;
+static float epTargetScrollY = 0.0f;
+
+static int focusRow = 0; /* Movie: 0 = Buttons, 1 = Cast | Series: 0 = Seasons, 1 = Episodes */
+static int btnIdx = 0;
+static int castIdx = 0;
+
+static void on_tmdb_loaded(const TmdbMovieDetails *det, void *ud) {
+  (void)ud;
+  loadingTmdb = 0;
+  if (det && det->id > 0) {
+    tmdbDet = *det;
+    hasTmdb = 1;
+  }
+}
+
+static void on_series_loaded(int ok, const char *err, OtvSeriesInfo *info, void *ud) {
+  (void)ud; (void)err;
+  loadingSeries = 0;
+  if (serInfo) {
+    otv_series_info_free(serInfo);
+    free(serInfo);
+    serInfo = NULL;
+  }
+  if (ok && info) {
+    serInfo = info;
+    seasonIdx = 0;
+    epIdx = 0;
+    epScrollY = 0.0f;
+    epTargetScrollY = 0.0f;
+  } else if (info) {
+    otv_series_info_free(info);
+    free(info);
+  }
+}
+
+static void detail_enter(const void *params) {
+  if (params) curItem = *(const OtvItem *)params;
+  memset(&tmdbDet, 0, sizeof tmdbDet);
+  hasTmdb = 0;
+  loadingTmdb = 0;
+  if (serInfo) {
+    otv_series_info_free(serInfo);
+    free(serInfo);
+    serInfo = NULL;
+  }
+  loadingSeries = 0;
+  focusRow = 0;
+  btnIdx = 0;
+  castIdx = 0;
+  seasonIdx = 0;
+  epIdx = 0;
+  epScrollY = 0.0f;
+  epTargetScrollY = 0.0f;
+
+  if (curItem.isSeries) {
+    loadingSeries = 1;
+    xtream_fetch_series_info(curItem.seriesId, on_series_loaded, NULL);
+  } else {
+    loadingTmdb = 1;
+    int yr = atoi(curItem.releaseDate);
+    tmdb_fetch_movie(curItem.title, yr, "", on_tmdb_loaded, NULL);
+  }
+}
+
+static void ensure_ep_visible(void) {
+  float y = epIdx * 82.0f;
+  float viewH = 420.0f;
+  if (y - epTargetScrollY > viewH - 82.0f) epTargetScrollY = y - (viewH - 82.0f);
+  if (y - epTargetScrollY < 0.0f) epTargetScrollY = y;
+  if (epTargetScrollY < 0.0f) epTargetScrollY = 0.0f;
+}
+
+static int detail_key(int k) {
+  if (k == K_BACK) {
+    app_back();
+    return 1;
+  }
+
+  if (curItem.isSeries) {
+    int ns = serInfo ? serInfo->nseasons : 0;
+    int ne = (serInfo && seasonIdx < ns) ? serInfo->seasons[seasonIdx].count : 0;
+
+    if (focusRow == 0) {
+      if (k == K_UP) { topnav_focus((int)activeModeTab); return 1; }
+      if (k == K_LEFT && seasonIdx > 0) { seasonIdx--; epIdx = 0; epTargetScrollY = 0; sound_focus(); return 1; }
+      if (k == K_RIGHT && seasonIdx + 1 < ns) { seasonIdx++; epIdx = 0; epTargetScrollY = 0; sound_focus(); return 1; }
+      if (k == K_DOWN && ne > 0) { focusRow = 1; epIdx = 0; epTargetScrollY = 0; sound_focus(); return 1; }
+      if (k == K_OK && ne > 0) { focusRow = 1; sound_focus(); return 1; }
+      return 1;
+    } else {
+      if (k == K_UP) {
+        if (epIdx > 0) { epIdx--; ensure_ep_visible(); sound_focus(); }
+        else { focusRow = 0; sound_focus(); }
+        return 1;
+      }
+      if (k == K_DOWN && epIdx + 1 < ne) {
+        epIdx++;
+        ensure_ep_visible();
+        sound_focus();
+        return 1;
+      }
+      if (k == K_OK && ne > 0) {
+        const OtvEpisode *ep = &serInfo->seasons[seasonIdx].eps[epIdx];
+        player_play_episode(curItem.title, ep, curItem.logo);
+        sound_play(SND_PLAY);
+        return 1;
+      }
+      return 1;
+    }
+  }
+
+  /* Movie Detail navigation */
+  if (focusRow == 0) {
+    if (k == K_UP) { topnav_focus((int)activeModeTab); return 1; }
+    if (k == K_LEFT && btnIdx > 0) { btnIdx--; sound_focus(); return 1; }
+    if (k == K_RIGHT && btnIdx < 1) { btnIdx++; sound_focus(); return 1; }
+    if (k == K_DOWN && hasTmdb && tmdbDet.ncast > 0) { focusRow = 1; castIdx = 0; sound_focus(); return 1; }
+    if (k == K_OK) {
+      if (btnIdx == 0) {
+        player_play_item(&curItem, NULL, 0, 0);
+      } else {
+        plat_play_external(curItem.streamUrl, curItem.title);
+      }
+      sound_play(SND_PLAY);
+      return 1;
+    }
+    return 1;
+  } else {
+    if (k == K_UP) { focusRow = 0; sound_focus(); return 1; }
+    if (k == K_LEFT && castIdx > 0) { castIdx--; sound_focus(); return 1; }
+    if (k == K_RIGHT && hasTmdb && castIdx + 1 < tmdbDet.ncast && castIdx < 7) { castIdx++; sound_focus(); return 1; }
+    if (k == K_OK && hasTmdb && castIdx < tmdbDet.ncast) {
+      app_go(SCR_SEARCH, tmdbDet.cast[castIdx].name, 0);
+      sound_play(SND_PLAY);
+      return 1;
+    }
+    return 1;
+  }
+}
+
+static void detail_tick(float dt) {
+  epScrollY += (epTargetScrollY - epScrollY) * clampf(dt * 12.0f, 0.0f, 1.0f);
+}
+
+static void detail_draw(void) {
+  /* Backdrop */
+  const char *bdUrl = (hasTmdb && tmdbDet.backdropUrl[0]) ? tmdbDet.backdropUrl
+                    : (serInfo && serInfo->backdrop[0]) ? serInfo->backdrop
+                    : NULL;
+  if (bdUrl) {
+    float asp = 0.0f;
+    GLuint btex = img_get(bdUrl, 1280, 720, &asp);
+    if (btex) {
+      gfx_opacity_push(0.35f);
+      gfx_image(btex, 0, 0, SB_W, SB_H, 0, 0xffffffffu, 0, 0, 1, 1);
+      gfx_opacity_pop();
+    }
+  }
+  gfx_rrect_v(0, 0, SB_W, SB_H, 0.0f, RGBA(10, 13, 22, 160), RGB(12, 11, 17));
+
+  /* Left Poster (contain-fit, never cropped) */
+  float px = 84.0f, py = 148.0f, pw = 340.0f, ph = 500.0f;
+  gfx_rrect(px, py, pw, ph, 20.0f, RGB(20, 25, 38));
+  const char *pUrl = (hasTmdb && tmdbDet.posterUrl[0]) ? tmdbDet.posterUrl : curItem.logo;
+  if (pUrl && *pUrl) {
+    float asp = 0.0f;
+    GLuint ptex = img_get(pUrl, 340, 500, &asp);
+    if (ptex) {
+      float dw = pw - 16.0f, dh = ph - 16.0f;
+      if (asp > 0.01f) {
+        if (dw / dh > asp) { dw = dh * asp; }
+        else { dh = dw / asp; }
+      }
+      gfx_image(ptex, px + (pw - dw) * 0.5f, py + (ph - dh) * 0.5f, dw, dh, 14.0f, 0xffffffffu, 0, 0, 1, 1);
+    }
+  }
+  gfx_ring(px, py, pw, ph, 20.0f, 1.5f, RGBA(255, 255, 255, 45));
+
+  /* Right Info Column */
+  float ix = 470.0f;
+  float iw = SB_W - ix - 84.0f;
+  const char *title = (hasTmdb && tmdbDet.title[0]) ? tmdbDet.title : curItem.title;
+  text_draw(title, ix, 150.0f, 46, 800, RGB(255, 255, 255), 0, iw, ALIGN_LEFT);
+
+  char meta[256] = "";
+  if (hasTmdb) {
+    snprintf(meta, sizeof meta, "%d   |   ★ %s   |   %s   |   %s",
+             tmdbDet.year > 0 ? tmdbDet.year : 2025,
+             tmdbDet.rating[0] ? tmdbDet.rating : "N/A",
+             tmdbDet.runtime[0] ? tmdbDet.runtime : "",
+             tmdbDet.genres);
+  } else {
+    snprintf(meta, sizeof meta, "%s%s%s", curItem.category,
+             curItem.releaseDate[0] ? "   |   " : "", curItem.releaseDate);
+  }
+  text_draw(meta, ix, 214.0f, 21, 600, ACC, 0, iw, ALIGN_LEFT);
+
+  const char *plot = (hasTmdb && tmdbDet.overview[0]) ? tmdbDet.overview
+                   : (serInfo && serInfo->plot[0]) ? serInfo->plot
+                   : curItem.plot;
+  if (plot && *plot) {
+    text_draw_wrapped(plot, ix, 260.0f, iw, 4, 21, 400, RGBA(226, 232, 240, 230), 0, ALIGN_LEFT, 31.0f);
+  } else if (loadingTmdb || loadingSeries) {
+    text_draw("Loading details...", ix, 260.0f, 21, 500, RGBA(148, 163, 184, 200), 0, iw, ALIGN_LEFT);
+  }
+
+  if (curItem.isSeries) {
+    /* Seasons Pills */
+    if (serInfo && serInfo->nseasons > 0) {
+      float sx = ix, sy = 420.0f;
+      for (int i = 0; i < serInfo->nseasons; i++) {
+        char sl[32];
+        snprintf(sl, sizeof sl, "Season %d", serInfo->seasons[i].seasonNum);
+        float tw = text_width(sl, 20, 600, 0);
+        float sw = tw + 36.0f;
+        if (sx + sw > SB_W - 84.0f) break;
+        int foc = (focusRow == 0 && !topNav.active && seasonIdx == i);
+        int act = (seasonIdx == i);
+        if (foc) {
+          gfx_rrect(sx, sy, sw, 46.0f, 23.0f, ACC);
+          text_draw(sl, sx + sw * 0.5f, sy + 12.0f, 20, 700, RGB(10, 14, 24), 0, 0, ALIGN_CENTER);
+        } else if (act) {
+          gfx_rrect(sx, sy, sw, 46.0f, 23.0f, RGBA(56, 189, 248, 55));
+          gfx_ring(sx, sy, sw, 46.0f, 23.0f, 1.5f, ACC);
+          text_draw(sl, sx + sw * 0.5f, sy + 12.0f, 20, 700, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
+        } else {
+          gfx_rrect(sx, sy, sw, 46.0f, 23.0f, RGBA(255, 255, 255, 22));
+          text_draw(sl, sx + sw * 0.5f, sy + 12.0f, 20, 500, RGBA(203, 213, 225, 220), 0, 0, ALIGN_CENTER);
+        }
+        sx += sw + 12.0f;
+      }
+
+      /* Episodes List */
+      const OtvSeason *sn = &serInfo->seasons[seasonIdx];
+      float ey0 = 492.0f;
+      for (int i = 0; i < sn->count; i++) {
+        float ey = ey0 + i * 82.0f - epScrollY;
+        if (ey < ey0 - 40.0f || ey > SB_H - 40.0f) continue;
+        int foc = (focusRow == 1 && !topNav.active && epIdx == i);
+        if (foc) {
+          gfx_rrect(ix, ey, iw, 70.0f, 14.0f, ACC);
+          char line[300];
+          snprintf(line, sizeof line, "E%02d  -  %s", sn->eps[i].epNum, sn->eps[i].title);
+          text_draw(line, ix + 24.0f, ey + 21.0f, 22, 700, RGB(10, 14, 24), 0, iw - 140.0f, ALIGN_LEFT);
+        } else {
+          gfx_rrect(ix, ey, iw, 70.0f, 14.0f, RGBA(255, 255, 255, 18));
+          char line[300];
+          snprintf(line, sizeof line, "E%02d  -  %s", sn->eps[i].epNum, sn->eps[i].title);
+          text_draw(line, ix + 24.0f, ey + 21.0f, 22, 600, RGB(241, 245, 249), 0, iw - 140.0f, ALIGN_LEFT);
+        }
+      }
+    }
+    return;
+  }
+
+  /* Movie Action Buttons */
+  const char *btns[2] = { "Play Movie", "Open in VLC" };
+  float bx = ix, by = 430.0f;
+  for (int i = 0; i < 2; i++) {
+    float bw = 240.0f, bh = 58.0f;
+    int foc = (focusRow == 0 && !topNav.active && btnIdx == i);
+    if (foc) {
+      gfx_rrect(bx, by, bw, bh, 16.0f, ACC);
+      text_draw(btns[i], bx + bw * 0.5f, by + 16.0f, 22, 700, RGB(10, 14, 24), 0, 0, ALIGN_CENTER);
+    } else {
+      gfx_rrect(bx, by, bw, bh, 16.0f, RGBA(255, 255, 255, 24));
+      gfx_ring(bx, by, bw, bh, 16.0f, 1.5f, RGBA(255, 255, 255, 45));
+      text_draw(btns[i], bx + bw * 0.5f, by + 16.0f, 22, 600, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
+    }
+    bx += bw + 20.0f;
+  }
+
+  /* Top Cast Row */
+  if (hasTmdb && tmdbDet.ncast > 0) {
+    text_draw("Top Cast (Click actor to search films)", ix, 534.0f, 22, 700, RGB(226, 232, 240), 0, 0, ALIGN_LEFT);
+    int show = tmdbDet.ncast < 8 ? tmdbDet.ncast : 8;
+    float cx0 = ix, cy = 580.0f, cw = 152.0f, ch = 220.0f, gap = 16.0f;
+    for (int i = 0; i < show; i++) {
+      float cx = cx0 + i * (cw + gap);
+      if (cx + cw > SB_W - 40.0f) break;
+      int foc = (focusRow == 1 && !topNav.active && castIdx == i);
+      if (foc) gfx_scale_push(1.06f, 1.06f, cx + cw * 0.5f, cy + ch * 0.5f);
+      gfx_rrect(cx, cy, cw, ch, 16.0f, RGB(22, 28, 42));
+      if (tmdbDet.cast[i].profileUrl[0]) {
+        float asp = 0.0f;
+        GLuint ctex = img_get(tmdbDet.cast[i].profileUrl, 150, 150, &asp);
+        if (ctex) gfx_image(ctex, cx + 16.0f, cy + 14.0f, cw - 32.0f, 120.0f, 12.0f, 0xffffffffu, 0, 0, 1, 1);
+      }
+      text_draw(tmdbDet.cast[i].name, cx + 10.0f, cy + 146.0f, 16, 700, RGB(248, 250, 252), 0, cw - 20.0f, ALIGN_CENTER);
+      text_draw(tmdbDet.cast[i].character, cx + 10.0f, cy + 174.0f, 14, 500, RGBA(148, 163, 184, 220), 0, cw - 20.0f, ALIGN_CENTER);
+      if (foc) {
+        gfx_ring_out(cx, cy, cw, ch, 16.0f, 3.0f, ACC);
+        gfx_scale_pop();
+      }
+    }
+  }
+}
+
+void detail_register(void) {
+  static Screen sc = {
+    .enter = detail_enter,
+    .key = detail_key,
+    .tick = detail_tick,
+    .draw = detail_draw
+  };
+  app_register(SCR_DETAIL, &sc);
+}

@@ -1,0 +1,27 @@
+# Build outputs & Gradle
+build/
+.gradle/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+android/app/src/main/jniLibs/
+dist/
+releases/
+
+# Signing keys & private secrets (NEVER commit)
+*.jks
+*.keystore
+*.properties
+android/key.properties
+!android/gradle.properties
+keys.env
+sbkeys.h
+sbxk.h
+
+# IDE & OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

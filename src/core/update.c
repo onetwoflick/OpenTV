@@ -1,0 +1,155 @@
+#include "core/update.h"
+#include "core/app.h"
+#include "core/net.h"
+#include "core/store.h"
+#include "core/json.h"
+#include "platform/plat.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define OTV_VER_NAME "3.0.0"
+#define OTV_VER_CODE 100
+
+#define URL_BETA   "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/version-v3.json"
+#define URL_STABLE "https://raw.githubusercontent.com/onetwoflick/OpenTV/main/version.json"
+
+static struct {
+  UpdState st;
+  char availVer[32];
+  int availCode;
+  char apkUrl[512];
+  char sha256[72];
+  char notes[1024];
+  char msg[256];
+  int pct;
+  unsigned long job;
+} U;
+
+void update_init(void) {
+  memset(&U, 0, sizeof U);
+  U.st = UPD_IDLE;
+}
+
+const char *update_channel(void) {
+  const char *c = store_get("updChannel", "beta");
+  return (!strcmp(c, "stable")) ? "stable" : "beta";
+}
+
+void update_set_channel(const char *ch) {
+  if (ch && !strcmp(ch, "stable")) store_set("updChannel", "stable");
+  else store_set("updChannel", "beta");
+}
+
+const char *update_current_ver(void) { return OTV_VER_NAME; }
+const char *update_current(void) { return OTV_VER_NAME; }
+int update_current_code(void) { return OTV_VER_CODE; }
+UpdState update_state(void) { return U.st; }
+const char *update_avail_ver(void) { return U.availVer; }
+const char *update_avail_notes(void) { return U.notes; }
+const char *update_status_msg(void) { return U.msg; }
+int update_progress_pct(void) { return U.pct; }
+
+static void on_check_reply(int st, const unsigned char *body, size_t len, void *ud) {
+  (void)len;
+  int manual = (int)(size_t)ud;
+  if (st < 200 || st >= 300 || !body) {
+    U.st = UPD_ERROR;
+    snprintf(U.msg, sizeof U.msg, "Could not reach GitHub");
+    if (manual) toast("Could not check for updates", 3000, NULL);
+    return;
+  }
+
+  cJSON *j = net_json(body);
+  if (!j) {
+    U.st = UPD_ERROR;
+    if (manual) toast("Invalid update manifest", 3000, NULL);
+    return;
+  }
+
+  int rCode = js_int(j, "versionCode", 0);
+  const char *rVer = js_str(j, "versionName", "");
+  const char *rUrl = js_str(j, "apkUrl", "");
+  const char *rSha = js_str(j, "sha256", "");
+  const char *rNotes = js_str(j, "releaseNotes", "");
+
+  if (rCode > OTV_VER_CODE && *rUrl) {
+    U.st = UPD_AVAIL;
+    U.availCode = rCode;
+    snprintf(U.availVer, sizeof U.availVer, "%s", rVer);
+    snprintf(U.apkUrl, sizeof U.apkUrl, "%s", rUrl);
+    snprintf(U.sha256, sizeof U.sha256, "%s", rSha);
+    snprintf(U.notes, sizeof U.notes, "%s", rNotes);
+    snprintf(U.msg, sizeof U.msg, "OpenTV v%s is ready to install", rVer);
+    toast(U.msg, 4500, "UPDATE");
+  } else {
+    U.st = UPD_NONE;
+    snprintf(U.msg, sizeof U.msg, "You are on the latest version (v%s)", OTV_VER_NAME);
+    if (manual) toast(U.msg, 3000, NULL);
+  }
+  net_json_free(j);
+}
+
+void update_check(int manual) {
+  if (U.st == UPD_CHECKING || U.st == UPD_DOWNLOADING) return;
+  U.st = UPD_CHECKING;
+  if (manual) toast("Checking GitHub for updates...", 2000, NULL);
+  const char *base = !strcmp(update_channel(), "stable") ? URL_STABLE : URL_BETA;
+  net_get_timeout(base, 12000, on_check_reply, (void *)(size_t)manual);
+}
+
+static void on_install_event(const char *payload, void *ud) {
+  (void)ud;
+  if (!payload || !*payload) return;
+  cJSON *j = cJSON_Parse(payload);
+  if (!j) return;
+  if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "finished"))) {
+    U.st = UPD_IDLE;
+    U.job = 0;
+    toast("Update installed!", 3000, "OK");
+  } else if (cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(j, "returnValue"))) {
+    U.st = UPD_ERROR;
+    U.job = 0;
+    snprintf(U.msg, sizeof U.msg, "%s", js_str(j, "errorText", "Update failed"));
+    toast(U.msg, 4000, "ERROR");
+  } else {
+    const char *st = js_str(j, "statusText", "");
+    int p = js_int(j, "progress", -1);
+    if (p >= 0) U.pct = p;
+    if (*st) snprintf(U.msg, sizeof U.msg, "%s", st);
+  }
+  cJSON_Delete(j);
+}
+
+void update_start_install(void) {
+  if (U.st != UPD_AVAIL || !U.apkUrl[0]) return;
+  if (!U.sha256[0]) {
+    /* Fallback to external browser download if sha256 isn't set in manifest */
+    plat_play_external(U.apkUrl, "OpenTV Update");
+    return;
+  }
+  U.st = UPD_DOWNLOADING;
+  U.pct = 0;
+  snprintf(U.msg, sizeof U.msg, "Downloading OpenTV v%s...", U.availVer);
+  cJSON *req = cJSON_CreateObject();
+  cJSON_AddStringToObject(req, "ipkUrl", U.apkUrl);
+  cJSON_AddStringToObject(req, "ipkHash", U.sha256);
+  char *json = cJSON_PrintUnformatted(req);
+  cJSON_Delete(req);
+  if (json) {
+    U.job = plat_luna_subscribe("/install", json, on_install_event, NULL);
+    free(json);
+  }
+}
+
+void update_cancel(void) {
+  if (U.job) {
+    plat_luna_cancel(U.job);
+    U.job = 0;
+  }
+  U.st = UPD_IDLE;
+}
+
+void update_dismiss(void) {
+  if (U.st == UPD_AVAIL) U.st = UPD_IDLE;
+}

@@ -142,8 +142,11 @@ void update_start_install(void) {
   U.st = UPD_DOWNLOADING;
   U.pct = 0;
   snprintf(U.msg, sizeof U.msg, "Downloading OpenTV v%s...", U.availVer);
+  toast(U.msg, 2500, "UPDATE");
+  char dlUrl[640];
+  snprintf(dlUrl, sizeof dlUrl, "%s%st=%lld", U.apkUrl, strchr(U.apkUrl, '?') ? "&" : "?", (long long)time(NULL));
   cJSON *req = cJSON_CreateObject();
-  cJSON_AddStringToObject(req, "ipkUrl", U.apkUrl);
+  cJSON_AddStringToObject(req, "ipkUrl", dlUrl);
   cJSON_AddStringToObject(req, "ipkHash", U.sha256);
   char *json = cJSON_PrintUnformatted(req);
   cJSON_Delete(req);

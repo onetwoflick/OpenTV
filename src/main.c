@@ -95,6 +95,7 @@ int main(int argc, char **argv) {
     net_pump();
     img_pump();
     video_pump();
+    plat_luna_pump();
 
     Uint32 nowMs = SDL_GetTicks();
     float dt = (nowMs - lastMs) / 1000.0f;

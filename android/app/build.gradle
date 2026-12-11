@@ -33,7 +33,7 @@ android {
             cmake {
                 targets 'main'
                 arguments '-DANDROID_STL=c++_static', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
-                cFlags '-O2', '-std=c11', '-fno-strict-aliasing', '-ffunction-sections', '-fdata-sections'
+                cFlags '-O2', '-std=c11', '-fno-strict-aliasing', '-ffunction-sections', '-fdata-sections', "-DOTV_VER_NAME=${appInfo.version}", "-DOTV_VER_CODE=${appInfo.versionCode}"
             }
         }
     }

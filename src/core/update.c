@@ -9,11 +9,15 @@
 #include <string.h>
 #include <time.h>
 
-#ifndef OTV_VER_NAME
-#define OTV_VER_NAME "3.0.2"
+#define OTV_STR_(x) #x
+#define OTV_STR(x) OTV_STR_(x)
+#ifdef OTV_VER_NAME
+#define OTV_VER_STR OTV_STR(OTV_VER_NAME)
+#else
+#define OTV_VER_STR "3.0.8"
 #endif
 #ifndef OTV_VER_CODE
-#define OTV_VER_CODE 102
+#define OTV_VER_CODE 108
 #endif
 
 #define URL_BETA   "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/version-v3.json"
@@ -46,8 +50,8 @@ void update_set_channel(const char *ch) {
   else store_set("updChannel", "beta");
 }
 
-const char *update_current_ver(void) { return OTV_VER_NAME; }
-const char *update_current(void) { return OTV_VER_NAME; }
+const char *update_current_ver(void) { return OTV_VER_STR; }
+const char *update_current(void) { return OTV_VER_STR; }
 int update_current_code(void) { return OTV_VER_CODE; }
 UpdState update_state(void) { return U.st; }
 const char *update_avail_ver(void) { return U.availVer; }
@@ -89,7 +93,7 @@ static void on_check_reply(int st, const unsigned char *body, size_t len, void *
     toast(U.msg, 4500, "UPDATE");
   } else {
     U.st = UPD_NONE;
-    snprintf(U.msg, sizeof U.msg, "You are on the latest version (v%s)", OTV_VER_NAME);
+    snprintf(U.msg, sizeof U.msg, "You are on the latest version (v%s)", OTV_VER_STR);
     if (manual) toast(U.msg, 3000, NULL);
   }
   net_json_free(j);

@@ -160,6 +160,7 @@ target_include_directories(main PRIVATE
     "${TP_ROOT}/crypto"
 )
 
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${OPENTV_ROOT}/pkg/appinfo.json")
 file(READ "${OPENTV_ROOT}/pkg/appinfo.json" APPINFO_JSON)
 string(JSON OTV_VER_NAME GET "${APPINFO_JSON}" "version")
 string(JSON OTV_VER_CODE GET "${APPINFO_JSON}" "versionCode")

@@ -18,7 +18,9 @@ static TmdbMovieDetails tmdbDet;
 static int hasTmdb = 0;
 static int loadingTmdb = 0;
 
-static OtvSeriesInfo *serInfo = NULL;
+static OtvSeriesInfo serInfo;
+static int hasSerInfo = 0;
+static unsigned detailGen = 0;
 static int loadingSeries = 0;
 static int seasonIdx = 0;
 static int epIdx = 0;
@@ -39,34 +41,37 @@ static void on_tmdb_loaded(const TmdbMovieDetails *det, void *ud) {
 }
 
 static void on_series_loaded(int ok, const char *err, OtvSeriesInfo *info, void *ud) {
-  (void)ud; (void)err;
+  (void)err;
+  if ((unsigned)(uintptr_t)ud != detailGen) {
+    if (info) otv_series_info_free(info);
+    return;
+  }
   loadingSeries = 0;
-  if (serInfo) {
-    otv_series_info_free(serInfo);
-    free(serInfo);
-    serInfo = NULL;
+  if (hasSerInfo) {
+    otv_series_info_free(&serInfo);
+    hasSerInfo = 0;
   }
   if (ok && info) {
-    serInfo = info;
+    serInfo = *info;
+    hasSerInfo = 1;
     seasonIdx = 0;
     epIdx = 0;
     epScrollY = 0.0f;
     epTargetScrollY = 0.0f;
   } else if (info) {
     otv_series_info_free(info);
-    free(info);
   }
 }
 
 static void detail_enter(const void *params) {
+  detailGen++;
   if (params) curItem = *(const OtvItem *)params;
   memset(&tmdbDet, 0, sizeof tmdbDet);
   hasTmdb = 0;
   loadingTmdb = 0;
-  if (serInfo) {
-    otv_series_info_free(serInfo);
-    free(serInfo);
-    serInfo = NULL;
+  if (hasSerInfo) {
+    otv_series_info_free(&serInfo);
+    hasSerInfo = 0;
   }
   loadingSeries = 0;
   focusRow = 0;
@@ -79,7 +84,7 @@ static void detail_enter(const void *params) {
 
   if (curItem.isSeries) {
     loadingSeries = 1;
-    xtream_fetch_series_info(curItem.seriesId, on_series_loaded, NULL);
+    xtream_fetch_series_info(curItem.seriesId, on_series_loaded, (void *)(uintptr_t)detailGen);
   } else {
     loadingTmdb = 1;
     int yr = atoi(curItem.releaseDate);
@@ -102,8 +107,8 @@ static int detail_key(int k) {
   }
 
   if (curItem.isSeries) {
-    int ns = serInfo ? serInfo->nseasons : 0;
-    int ne = (serInfo && seasonIdx < ns) ? serInfo->seasons[seasonIdx].count : 0;
+    int ns = hasSerInfo ? serInfo.nseasons : 0;
+    int ne = (hasSerInfo && seasonIdx < ns) ? serInfo.seasons[seasonIdx].count : 0;
 
     if (focusRow == 0) {
       if (k == K_UP) { topnav_focus((int)activeModeTab); return 1; }
@@ -125,7 +130,7 @@ static int detail_key(int k) {
         return 1;
       }
       if (k == K_OK && ne > 0) {
-        const OtvEpisode *ep = &serInfo->seasons[seasonIdx].eps[epIdx];
+        const OtvEpisode *ep = &serInfo.seasons[seasonIdx].eps[epIdx];
         player_play_episode(curItem.title, ep, curItem.logo);
         sound_play(SND_PLAY);
         return 1;
@@ -170,7 +175,7 @@ static void detail_tick(float dt) {
 static void detail_draw(void) {
   /* Backdrop */
   const char *bdUrl = (hasTmdb && tmdbDet.backdropUrl[0]) ? tmdbDet.backdropUrl
-                    : (serInfo && serInfo->backdrop[0]) ? serInfo->backdrop
+                    : (hasSerInfo && serInfo.backdrop[0]) ? serInfo.backdrop
                     : NULL;
   if (bdUrl) {
     float asp = 0.0f;
@@ -221,7 +226,7 @@ static void detail_draw(void) {
   text_draw(meta, ix, 214.0f, 21, 600, ACC, 0, iw, ALIGN_LEFT);
 
   const char *plot = (hasTmdb && tmdbDet.overview[0]) ? tmdbDet.overview
-                   : (serInfo && serInfo->plot[0]) ? serInfo->plot
+                   : (hasSerInfo && serInfo.plot[0]) ? serInfo.plot
                    : curItem.plot;
   if (plot && *plot) {
     text_draw_wrapped(plot, ix, 260.0f, iw, 4, 21, 400, RGBA(226, 232, 240, 230), 0, ALIGN_LEFT, 31.0f);
@@ -231,11 +236,11 @@ static void detail_draw(void) {
 
   if (curItem.isSeries) {
     /* Seasons Pills */
-    if (serInfo && serInfo->nseasons > 0) {
+    if (hasSerInfo && serInfo.nseasons > 0) {
       float sx = ix, sy = 420.0f;
-      for (int i = 0; i < serInfo->nseasons; i++) {
+      for (int i = 0; i < serInfo.nseasons; i++) {
         char sl[32];
-        snprintf(sl, sizeof sl, "Season %d", serInfo->seasons[i].seasonNum);
+        snprintf(sl, sizeof sl, "Season %d", serInfo.seasons[i].seasonNum);
         float tw = text_width(sl, 20, 600, 0);
         float sw = tw + 36.0f;
         if (sx + sw > SB_W - 84.0f) break;
@@ -256,7 +261,7 @@ static void detail_draw(void) {
       }
 
       /* Episodes List */
-      const OtvSeason *sn = &serInfo->seasons[seasonIdx];
+      const OtvSeason *sn = &serInfo.seasons[seasonIdx];
       float ey0 = 492.0f;
       for (int i = 0; i < sn->count; i++) {
         float ey = ey0 + i * 82.0f - epScrollY;

@@ -20,6 +20,7 @@ static BrowseParams curParams;
 static OtvItemList curList;
 static int loading = 0;
 static char errMsg[256];
+static unsigned browseGen = 0;
 
 /* Sub-category pills */
 static char pills[MAX_PILLS][128];
@@ -106,7 +107,10 @@ static void build_pills(void) {
 }
 
 static void on_list_loaded(int ok, const char *err, OtvItemList *list, void *ud) {
-  (void)ud;
+  if ((unsigned)(uintptr_t)ud != browseGen) {
+    if (list) otv_itemlist_free(list);
+    return;
+  }
   loading = 0;
   if (!ok || !list) {
     snprintf(errMsg, sizeof errMsg, "%s", (err && *err) ? err : "Failed to load list");
@@ -115,12 +119,12 @@ static void on_list_loaded(int ok, const char *err, OtvItemList *list, void *ud)
   errMsg[0] = 0;
   otv_itemlist_free(&curList);
   curList = *list;
-  free(list); /* container struct if allocated, or safe if list->items moved */
   pool_add_list(&curList);
   build_pills();
 }
 
 static void browser_enter(const void *p) {
+  browseGen++;
   if (p) curParams = *(const BrowseParams *)p;
   otv_itemlist_free(&curList);
   free(filtered);
@@ -133,16 +137,17 @@ static void browser_enter(const void *p) {
   targetScrollY = 0.0f;
   focusIdx = 0;
 
+  void *tag = (void *)(uintptr_t)browseGen;
   if (curParams.kind == BROWSE_FREE_M3U) {
     const FreeFeedDef *f = m3u_feed_get(curParams.feedIndex);
-    if (f) m3u_fetch_feed(f, on_list_loaded, NULL);
+    if (f) m3u_fetch_feed(f, on_list_loaded, tag);
     else { loading = 0; snprintf(errMsg, sizeof errMsg, "Unknown feed"); }
   } else if (curParams.kind == BROWSE_XTREAM_LIVE) {
-    xtream_fetch_live(curParams.section, on_list_loaded, NULL);
+    xtream_fetch_live(curParams.section, on_list_loaded, tag);
   } else if (curParams.kind == BROWSE_XTREAM_VOD) {
-    xtream_fetch_vod(curParams.section, on_list_loaded, NULL);
+    xtream_fetch_vod(curParams.section, on_list_loaded, tag);
   } else if (curParams.kind == BROWSE_XTREAM_SERIES) {
-    xtream_fetch_series(curParams.section, on_list_loaded, NULL);
+    xtream_fetch_series(curParams.section, on_list_loaded, tag);
   } else {
     loading = 0;
   }

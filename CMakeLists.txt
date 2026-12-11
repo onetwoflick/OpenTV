@@ -160,12 +160,18 @@ target_include_directories(main PRIVATE
     "${TP_ROOT}/crypto"
 )
 
+file(READ "${OPENTV_ROOT}/pkg/appinfo.json" APPINFO_JSON)
+string(JSON OTV_VER_NAME GET "${APPINFO_JSON}" "version")
+string(JSON OTV_VER_CODE GET "${APPINFO_JSON}" "versionCode")
+
 target_compile_definitions(main PRIVATE
     SB_ANDROIDTV=1
     STBI_NEON=1
     _FILE_OFFSET_BITS=64
     _GNU_SOURCE=1
     SB_APP_ID="app.opentv.tv"
+    OTV_VER_NAME="${OTV_VER_NAME}"
+    OTV_VER_CODE=${OTV_VER_CODE}
 )
 
 target_compile_options(main PRIVATE

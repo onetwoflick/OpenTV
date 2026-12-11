@@ -47,7 +47,7 @@ void osk_draw(Osk *k, float x, float y, float w) {
     if (r < 4) { char s[2] = { ROWS[r][c], 0 }; if (k->shift && s[0] >= 'a' && s[0] <= 'z') s[0] -= 32; text_draw(s, kx + kw / 2 + nx, ky + (KH - text_line_height(26)) / 2 + ny, 26, 700, fg, 0, 0, ALIGN_CENTER); }
     else if (c == 0) text_draw(k->shift ? "ABC" : "abc", kx + kw / 2 + nx, ky + (KH - text_line_height(22)) / 2 + ny, 22, 700, fg, 0.5f, 0, ALIGN_CENTER);
     else if (c == 1) text_draw(T("Space"), kx + kw / 2 + nx, ky + (KH - text_line_height(22)) / 2 + ny, 22, 700, fg, 0.5f, 0, ALIGN_CENTER);
-    else if (c == 2) icon_draw("backspace", kx + kw / 2 - 14 + nx, ky + KH / 2 - 14 + ny, 28, fg);
+    else if (c == 2) text_draw("Del", kx + kw / 2 + nx, ky + (KH - text_line_height(22)) / 2 + ny, 22, 700, fg, 0.5f, 0, ALIGN_CENTER);
     else text_draw(T("Done"), kx + kw / 2 + nx, ky + (KH - text_line_height(22)) / 2 + ny, 22, 700,
  fg, 0.5f, 0, ALIGN_CENTER); }
   gfx_offset_pop(); gfx_opacity_pop();

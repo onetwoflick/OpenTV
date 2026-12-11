@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "platform/plat.h"
 #include "core/app.h"
 #include "core/keys.h"
@@ -106,6 +107,13 @@ int main(int argc, char **argv) {
     gfx_end();
     img_release_unused(0);
     SDL_GL_SwapWindow(win);
+    if (app_frame() == 1) {
+      char mk[1024];
+      snprintf(mk, sizeof mk, "%s/starting", plat_data_dir());
+      unlink(mk);
+      snprintf(mk, sizeof mk, "%s/starting.java", plat_data_dir());
+      unlink(mk);
+    }
   }
 
   store_flush();

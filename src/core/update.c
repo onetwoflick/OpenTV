@@ -8,8 +8,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define OTV_VER_NAME "3.0.0"
-#define OTV_VER_CODE 100
+#ifndef OTV_VER_NAME
+#define OTV_VER_NAME "3.0.2"
+#endif
+#ifndef OTV_VER_CODE
+#define OTV_VER_CODE 102
+#endif
 
 #define URL_BETA   "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/version-v3.json"
 #define URL_STABLE "https://raw.githubusercontent.com/onetwoflick/OpenTV/main/version.json"

@@ -77,6 +77,29 @@ int browser_search_pool(const OtvItem **outPtrs, int max) {
   return n;
 }
 
+static void on_preload_loaded(int ok, const char *err, OtvItemList *list, void *ud) {
+  (void)ud; (void)err;
+  if (ok && list) {
+    pool_add_list(list);
+    otv_itemlist_free(list);
+  }
+}
+
+void browser_preload_search_pool(void) {
+  static int preloaded = 0;
+  if (preloaded || poolCount > 200) return;
+  preloaded = 1;
+  xtream_fetch_vod("vod-malayalam", on_preload_loaded, NULL);
+  xtream_fetch_vod("vod-south-indian", on_preload_loaded, NULL);
+  xtream_fetch_vod("vod-latest", on_preload_loaded, NULL);
+  xtream_fetch_live("malayalam", on_preload_loaded, NULL);
+  xtream_fetch_live("live-nba", on_preload_loaded, NULL);
+  for (int i = 0; i < m3u_feed_count() && i < 2; i++) {
+    const FreeFeedDef *f = m3u_feed_get(i);
+    if (f) m3u_fetch_feed(f, on_preload_loaded, NULL);
+  }
+}
+
 static void rebuild_filter(void) {
   free(filtered);
   filtered = NULL;
@@ -167,7 +190,7 @@ void browser_open(const BrowseParams *p) {
 
 static void ensure_visible(int isPoster) {
   int row = focusIdx / 4;
-  float rowH = isPoster ? 450.0f : 284.0f;
+  float rowH = isPoster ? 564.0f : 284.0f;
   float y = 264.0f + row * rowH;
   float viewH = SB_H - 280.0f;
   if (y - targetScrollY > viewH - rowH + 140.0f) {
@@ -327,12 +350,12 @@ static void browser_draw(void) {
     return;
   }
 
-  /* 4-Column Grid */
-  float cw = 415.0f;
-  float ch = isPoster ? 415.0f : 252.0f;
-  float rowH = isPoster ? 450.0f : 284.0f;
-  float gap = 36.0f;
-  float x0 = 72.0f;
+  /* 4-Column Grid (portrait 2:3 cards for posters, 16:9 cards for Live TV) */
+  float cw = isPoster ? 330.0f : 415.0f;
+  float ch = isPoster ? 532.0f : 252.0f;
+  float rowH = isPoster ? 564.0f : 284.0f;
+  float gap = isPoster ? 56.0f : 36.0f;
+  float x0 = isPoster ? 216.0f : 72.0f;
   float y0 = 264.0f;
 
   int firstRow = (int)(scrollY / rowH) - 1;
@@ -354,23 +377,23 @@ static void browser_draw(void) {
       /* Card base */
       gfx_rrect(x, y, cw, ch, 18.0f, RGB(20, 25, 38));
 
-      /* Poster / Logo area (contain fit - never cropped!) */
-      float imgH = isPoster ? 310.0f : 155.0f;
+      /* Poster / Logo area (portrait 2:3 for VOD/Series, landscape for Live TV) */
+      float imgH = isPoster ? 440.0f : 155.0f;
       gfx_rrect(x + 10.0f, y + 10.0f, cw - 20.0f, imgH, 12.0f, RGB(12, 16, 26));
       if (it->logo[0]) {
         float asp = 0.0f;
         GLuint tex = img_get(it->logo, isPoster ? 320 : 260, isPoster ? 460 : 160, &asp);
         if (tex) {
-          float bw = cw - 32.0f;
-          float bh = imgH - 16.0f;
+          float bw = cw - 20.0f;
+          float bh = imgH - 8.0f;
           float dw = bw, dh = bh;
           if (asp > 0.01f) {
             if (bw / bh > asp) { dh = bh; dw = bh * asp; }
             else { dw = bw; dh = bw / asp; }
           }
-          float dx = x + 16.0f + (bw - dw) * 0.5f;
-          float dy = y + 18.0f + (bh - dh) * 0.5f;
-          gfx_image(tex, dx, dy, dw, dh, 8.0f, 0xffffffffu, 0, 0, 1, 1);
+          float dx = x + 10.0f + (bw - dw) * 0.5f;
+          float dy = y + 14.0f + (bh - dh) * 0.5f;
+          gfx_image(tex, dx, dy, dw, dh, 10.0f, 0xffffffffu, 0, 0, 1, 1);
         }
       }
 

@@ -1,6 +1,7 @@
 #include "core/app.h"
 #include "core/keys.h"
 #include "core/httpd.h"
+#include "core/json.h"
 #include "core/tmdb.h"
 #include "core/xtream.h"
 #include "screens/browser.h"
@@ -31,6 +32,7 @@ static float targetScrollY = 0.0f;
 
 static TmdbActor topActor;
 static int hasActor = 0;
+static int actorMatched = 0;
 static double nextActorSearchAt = 0;
 static unsigned searchGen = 0;
 static int phoneSeq = 0;
@@ -46,6 +48,15 @@ static int ci_contains(const char *hay, const char *ndl) {
   return 0;
 }
 
+static void norm_cmp(const char *src, char *out, size_t cap) {
+  size_t j = 0;
+  for (size_t i = 0; src && src[i] && j + 1 < cap; i++) {
+    unsigned char c = (unsigned char)src[i];
+    if (isalnum(c)) out[j++] = (char)tolower(c);
+  }
+  out[j] = 0;
+}
+
 static void pop_utf8(char *buf) {
   size_t n = strlen(buf);
   if (n > 0) {
@@ -55,13 +66,65 @@ static void pop_utf8(char *buf) {
   }
 }
 
+static void add_result_unique(const OtvItem *it) {
+  if (!it || nresults >= MAX_RESULTS) return;
+  for (int i = 0; i < nresults; i++) {
+    if (results[i] == it) return;
+  }
+  results[nresults++] = it;
+}
+
+static void on_actor_credits(const cJSON *credits, void *ud) {
+  if ((unsigned)(uintptr_t)ud != searchGen || !credits) return;
+  const cJSON *cast = js_arr(credits, "cast");
+  if (!cast) return;
+
+  int total = browser_search_pool(poolPtrs, MAX_POOL_PTRS);
+  if (total <= 0) return;
+
+  /* Pre-normalize local titles without trailing year for fast matching */
+  char (*normPool)[128] = calloc((size_t)total, 128);
+  if (!normPool) return;
+  for (int i = 0; i < total; i++) {
+    char t[256];
+    snprintf(t, sizeof t, "%s", poolPtrs[i]->title);
+    size_t tl = strlen(t);
+    if (tl > 7 && t[tl - 7] == ' ' && t[tl - 6] == '-' && t[tl - 5] == ' ') t[tl - 7] = 0;
+    norm_cmp(t, normPool[i], 128);
+  }
+
+  int matched = 0;
+  const cJSON *c;
+  cJSON_ArrayForEach(c, cast) {
+    const char *t1 = js_str(c, "title", "");
+    const char *t2 = js_str(c, "original_title", "");
+    char n1[128], n2[128];
+    norm_cmp(t1, n1, sizeof n1);
+    norm_cmp(t2, n2, sizeof n2);
+    if (strlen(n1) < 3 && strlen(n2) < 3) continue;
+
+    for (int i = 0; i < total; i++) {
+      if (!poolPtrs[i]->isVod && !poolPtrs[i]->isSeries) continue;
+      if ((n1[0] && !strcmp(normPool[i], n1)) || (n2[0] && !strcmp(normPool[i], n2))) {
+        add_result_unique(poolPtrs[i]);
+        matched++;
+      }
+    }
+  }
+  actorMatched = matched;
+  free(normPool);
+}
+
 static void on_actor_cb(const TmdbActor *actors, int n, void *ud) {
   if ((unsigned)(uintptr_t)ud != searchGen) return;
   if (actors && n > 0) {
     topActor = actors[0];
     hasActor = 1;
+    actorMatched = 0;
+    tmdb_actor_credits(topActor.id, on_actor_credits, ud);
   } else {
     hasActor = 0;
+    actorMatched = 0;
   }
 }
 
@@ -70,6 +133,7 @@ static void run_search_now(void) {
   focusIdx = 0;
   scrollY = 0.0f;
   targetScrollY = 0.0f;
+  actorMatched = 0;
 
   if (strlen(query) < 2) {
     hasActor = 0;
@@ -80,7 +144,7 @@ static void run_search_now(void) {
   for (int i = 0; i < total && nresults < MAX_RESULTS; i++) {
     const OtvItem *it = poolPtrs[i];
     if (ci_contains(it->title, query) || ci_contains(it->rawTitle, query) || ci_contains(it->category, query)) {
-      results[nresults++] = it;
+      add_result_unique(it);
     }
   }
 
@@ -98,6 +162,7 @@ void search_typed(const char *u) {
 }
 
 static void search_enter(const void *params) {
+  browser_preload_search_pool();
   if (params && *(const char *)params) {
     snprintf(query, sizeof query, "%s", (const char *)params);
     inInput = 0;
@@ -108,6 +173,7 @@ static void search_enter(const void *params) {
     SDL_StartTextInput();
   }
   hasActor = 0;
+  actorMatched = 0;
   phoneSeq = httpd_typed(0, NULL, 0);
   run_search_now();
 }
@@ -122,8 +188,8 @@ static void search_text(const char *utf8) {
 
 static void ensure_visible(void) {
   int row = focusIdx / 4;
-  float rowH = 330.0f;
-  float base = hasActor ? 390.0f : 230.0f;
+  float rowH = 520.0f;
+  float base = hasActor ? 376.0f : 220.0f;
   float y = base + row * rowH;
   if (y - targetScrollY > SB_H - 360.0f) targetScrollY = y - (SB_H - 360.0f);
   if (y - targetScrollY < base) targetScrollY = y - base;
@@ -255,7 +321,10 @@ static void search_draw(void) {
       GLuint atex = img_get(topActor.profileUrl, 120, 120, &asp);
       if (atex) gfx_image(atex, ax + 18.0f, ay + 16.0f, 100.0f, 100.0f, 50.0f, 0xffffffffu, 0, 0, 1, 1);
     }
-    text_draw(topActor.name, ax + 140.0f, ay + 24.0f, 30, 700, RGB(255, 255, 255), 0, 700.0f, ALIGN_LEFT);
+    char actorHdr[192];
+    if (actorMatched > 0) snprintf(actorHdr, sizeof actorHdr, "%s  (%d films in catalog)", topActor.name, actorMatched);
+    else snprintf(actorHdr, sizeof actorHdr, "%s", topActor.name);
+    text_draw(actorHdr, ax + 140.0f, ay + 24.0f, 30, 700, RGB(255, 255, 255), 0, aw - 180.0f, ALIGN_LEFT);
     if (topActor.knownFor[0]) {
       char kf[300];
       snprintf(kf, sizeof kf, "Known for: %s", topActor.knownFor);
@@ -265,13 +334,12 @@ static void search_draw(void) {
   }
 
   if (nresults == 0 && strlen(query) >= 2) {
-    text_draw("No matching items in loaded categories. Browse a category first to populate search.",
-              SB_W * 0.5f, resY + 80.0f, 22, 500, RGBA(148, 163, 184, 220), 0, 1200.0f, ALIGN_CENTER);
+    text_draw("Searching catalog...", SB_W * 0.5f, resY + 80.0f, 22, 500, RGBA(148, 163, 184, 220), 0, 1200.0f, ALIGN_CENTER);
     return;
   }
 
-  /* 4-Column Results Grid */
-  float cw = 415.0f, ch = 294.0f, rowH = 330.0f, gap = 36.0f, x0 = 72.0f;
+  /* 4-Column Portrait Results Grid */
+  float cw = 330.0f, ch = 488.0f, rowH = 520.0f, gap = 56.0f, x0 = 216.0f;
   for (int i = 0; i < nresults; i++) {
     int row = i / 4;
     int col = i % 4;
@@ -283,21 +351,21 @@ static void search_draw(void) {
     int foc = (!inInput && !topNav.active && focusIdx == i);
     if (foc) gfx_scale_push(1.04f, 1.04f, x + cw * 0.5f, y + ch * 0.5f);
     gfx_rrect(x, y, cw, ch, 18.0f, RGB(20, 25, 38));
-    gfx_rrect(x + 10.0f, y + 10.0f, cw - 20.0f, 196.0f, 12.0f, RGB(12, 16, 26));
+    gfx_rrect(x + 10.0f, y + 10.0f, cw - 20.0f, 396.0f, 12.0f, RGB(12, 16, 26));
     if (it->logo[0]) {
       float asp = 0.0f;
-      GLuint tex = img_get(it->logo, 280, 280, &asp);
+      GLuint tex = img_get(it->logo, 320, 460, &asp);
       if (tex) {
-        float bw = cw - 32.0f, bh = 180.0f, dw = bw, dh = bh;
+        float bw = cw - 20.0f, bh = 388.0f, dw = bw, dh = bh;
         if (asp > 0.01f) {
           if (bw / bh > asp) { dh = bh; dw = bh * asp; }
           else { dw = bw; dh = bw / asp; }
         }
-        gfx_image(tex, x + 16.0f + (bw - dw) * 0.5f, y + 18.0f + (bh - dh) * 0.5f, dw, dh, 8.0f, 0xffffffffu, 0, 0, 1, 1);
+        gfx_image(tex, x + 10.0f + (bw - dw) * 0.5f, y + 14.0f + (bh - dh) * 0.5f, dw, dh, 10.0f, 0xffffffffu, 0, 0, 1, 1);
       }
     }
-    text_draw(it->title, x + 18.0f, y + 218.0f, 21, 700, RGB(248, 250, 252), 0, cw - 36.0f, ALIGN_LEFT);
-    text_draw(it->category, x + 18.0f, y + 250.0f, 16, 500, RGBA(148, 163, 184, 220), 0, cw - 36.0f, ALIGN_LEFT);
+    text_draw(it->title, x + 16.0f, y + 416.0f, 20, 700, RGB(248, 250, 252), 0, cw - 32.0f, ALIGN_LEFT);
+    text_draw(it->category, x + 16.0f, y + 448.0f, 15, 500, RGBA(148, 163, 184, 220), 0, cw - 32.0f, ALIGN_LEFT);
     if (foc) {
       gfx_ring_out(x, y, cw, ch, 18.0f, 3.5f, ACC);
       gfx_scale_pop();

@@ -210,9 +210,7 @@ static int match_category(const char *catName, const char *section, int isVod) {
 
   if (!strcmp(section, "malayalam") || !strcmp(section, "vod-malayalam")) {
     if (isVod) {
-      return !strcmp(name, "VOD | IN | MALAYALAM") || strstr(name, "MALAYALAM") != NULL ||
-             !strcmp(name, "VOD | SOUTH INDIAN") || strstr(name, "SOUTH INDIAN") != NULL ||
-             !strcmp(name, "VOD | INDIA EN [IN]");
+      return !strcmp(name, "VOD | IN | MALAYALAM") || strstr(name, "MALAYALAM") != NULL;
     }
     return !strcmp(name, "AS | IN | MALAYALAM") || strstr(name, "MALAYALAM") != NULL;
   }

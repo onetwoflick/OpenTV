@@ -23,5 +23,6 @@ void browser_open(const BrowseParams *p);
 
 /* Global search pool accessor (returns all currently cached items across browsed sections) */
 int browser_search_pool(const OtvItem **outPtrs, int max);
+void browser_preload_search_pool(void);
 
 #endif

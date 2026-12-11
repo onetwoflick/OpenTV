@@ -8,6 +8,7 @@
 #include "ui/glass.h"
 #include "ui/sound.h"
 #include "platform/plat.h"
+#include <SDL2/SDL.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -222,11 +223,24 @@ void app_go(Scr s, const void *params, int noStack) {
 }
 
 void app_back(void) {
+  static double lastBackAt = -10.0;
   if (nback > 0) {
     Scr prev = backStack[--nback];
     if (screens[SCR] && screens[SCR]->leave) screens[SCR]->leave();
     SCR = prev;
     if (screens[SCR] && screens[SCR]->enter) screens[SCR]->enter(NULL);
+    return;
+  }
+  if (SCR == SCR_HOME) {
+    if (nowSec - lastBackAt <= 2.2) {
+      SDL_Event q;
+      memset(&q, 0, sizeof q);
+      q.type = SDL_QUIT;
+      SDL_PushEvent(&q);
+    } else {
+      lastBackAt = nowSec;
+      toast("Press Back again to exit", 2000, NULL);
+    }
   }
 }
 

@@ -2,6 +2,7 @@
 #include "core/keys.h"
 #include "core/store.h"
 #include "core/i18n.h"
+#include "core/update.h"
 #include "screens/player.h"
 #include "ui/gfx.h"
 #include "ui/text.h"
@@ -174,7 +175,9 @@ void topnav_draw(void) {
 
   /* Brand Title */
   text_draw("OpenTV", 82.0f, 43.0f, 34, 700, RGB(248, 250, 252), 0.0f, 0, ALIGN_LEFT);
-  text_draw("v3.0", 218.0f, 51.0f, 18, 600, ACC, 0.0f, 0, ALIGN_LEFT);
+  char verBadge[40];
+  snprintf(verBadge, sizeof verBadge, "v%s", update_current_ver());
+  text_draw(verBadge, 218.0f, 51.0f, 18, 600, ACC, 0.0f, 0, ALIGN_LEFT);
 
   /* Active mode pill (synchronized single source of truth!) */
   if (activeModeTab >= 0 && activeModeTab < TAB_COUNT) {

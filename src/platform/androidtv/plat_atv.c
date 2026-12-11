@@ -157,11 +157,13 @@ int plat_map_key(const SDL_KeyboardEvent *e) {
     case 84: if (e->state == SDL_PRESSED && !e->repeat) app_go(SCR_SEARCH, NULL, 0); return K_NONE;   /* SEARCH (remotes with a search key): the Search page */
     case 82: return K_RED;   /* MENU (remotes without colour keys, Fire TV's Menu): what Red opens on LG, the title's or card's menu */
     case 165: return K_INFO; /* INFO: Stats for nerds on and off, anywhere, as LG's Info key */
+    case 67: return K_DEL;   /* KEYCODE_DEL (Backspace) */
     default: return K_NONE; }
   switch (e->keysym.sym) {   /* a keyboard plugged into the box */
     case SDLK_LEFT: return K_LEFT; case SDLK_RIGHT: return K_RIGHT; case SDLK_UP: return K_UP; case SDLK_DOWN: return K_DOWN;
     case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SELECT: return K_OK;
     case SDLK_AC_BACK: case SDLK_ESCAPE: return K_BACK;
+    case SDLK_BACKSPACE: return K_DEL;
     case SDLK_AUDIOPLAY: return K_PLAYPAUSE; case SDLK_AUDIOSTOP: return K_STOP;
     case SDLK_AUDIOREWIND: return K_REW; case SDLK_AUDIOFASTFORWARD: return K_FF;
     case SDLK_SPACE: return K_PLAYPAUSE;

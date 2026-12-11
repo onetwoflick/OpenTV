@@ -6,15 +6,14 @@
 #include "core/httpd.h"
 #include "ui/gfx.h"
 #include "ui/glass.h"
-#include "ui/osk.h"
 #include "ui/qr.h"
 #include "ui/text.h"
 #include "ui/sound.h"
+#include <SDL2/SDL.h>
 #include <stdio.h>
 #include <string.h>
 
 static OtvConfig cfg;
-static Osk osk;
 static int editingField = -1; /* 0=url, 1=user, 2=pass */
 static int colIdx = 0;        /* 0=IPTV Account, 1=App & Updates */
 static int rowLeft = 0;       /* 0=url, 1=user, 2=pass, 3=Connect, 4=Disconnect */
@@ -23,6 +22,15 @@ static int rowRight = 0;      /* 0=Default Player, 1=Update Channel, 2=Check/Ins
 static int connecting = 0;
 static char statusMsg[256];
 static char qrUrl[512];
+
+static void pop_utf8(char *buf) {
+  size_t n = strlen(buf);
+  if (n > 0) {
+    n--;
+    while (n > 0 && (buf[n] & 0xc0) == 0x80) n--;
+    buf[n] = 0;
+  }
+}
 
 static void on_auth_done(int ok, const char *err, const OtvConfig *prof, void *ud) {
   (void)ud;
@@ -42,7 +50,7 @@ static void settings_enter(const void *p) {
   (void)p;
   xtream_load_config(&cfg);
   editingField = -1;
-  osk_close(&osk);
+  SDL_StopTextInput();
   connecting = 0;
   statusMsg[0] = 0;
   if (cfg.configured) {
@@ -50,6 +58,11 @@ static void settings_enter(const void *p) {
   }
   httpd_start();
   if (!httpd_url("", qrUrl, sizeof qrUrl)) qrUrl[0] = 0;
+}
+
+static void settings_leave(void) {
+  editingField = -1;
+  SDL_StopTextInput();
 }
 
 static char *active_field_buf(size_t *cap) {
@@ -69,22 +82,24 @@ static void settings_text(const char *utf8) {
 
 static int settings_key(int k) {
   if (editingField >= 0) {
-    if (k == K_BACK) {
-      editingField = -1;
-      osk_close(&osk);
+    if (k == K_DEL) {
+      size_t cap = 0;
+      char *buf = active_field_buf(&cap);
+      if (buf) pop_utf8(buf);
       return 1;
     }
-    size_t cap = 0;
-    char *buf = active_field_buf(&cap);
-    if (buf) {
-      int r = osk_key(&osk, k, buf, cap);
-      if (r == 2) {
-        editingField = -1;
-        osk_close(&osk);
-      }
-      if (r) return 1;
+    if (k == K_BACK || k == K_OK) {
+      editingField = -1;
+      SDL_StopTextInput();
+      return 1;
     }
-    return 1;
+    if (k == K_DOWN || k == K_UP) {
+      editingField = -1;
+      SDL_StopTextInput();
+      /* fall through to move row */
+    } else {
+      return 1;
+    }
   }
 
   if (k == K_BACK) {
@@ -111,7 +126,7 @@ static int settings_key(int k) {
     if (colIdx == 0) {
       if (rowLeft <= 2) {
         editingField = rowLeft;
-        osk_open(&osk);
+        SDL_StartTextInput();
       } else if (rowLeft == 3 && !connecting) {
         connecting = 1;
         snprintf(statusMsg, sizeof statusMsg, "Authenticating...");
@@ -136,7 +151,6 @@ static int settings_key(int k) {
           update_start_install();
         } else {
           update_check(1);
-          toast("Checking for updates...", 2200, "UPDATE");
         }
       }
     }
@@ -145,15 +159,11 @@ static int settings_key(int k) {
   return 0;
 }
 
-static void settings_tick(float dt) {
-  osk_tick(&osk, dt);
-}
-
-static void draw_field(const char *label, const char *val, int mask, float x, float y, float w, int focused) {
-  text_draw(label, x, y, 18, 600, RGBA(148, 163, 184, 220), 0, 0, ALIGN_LEFT);
+static void draw_field(const char *label, const char *val, int mask, float x, float y, float w, int focused, int editing) {
+  text_draw(label, x, y, 18, 600, editing ? ACC : RGBA(148, 163, 184, 220), 0, 0, ALIGN_LEFT);
   float by = y + 26.0f;
-  gfx_rrect(x, by, w, 54.0f, 14.0f, RGB(20, 26, 40));
-  gfx_ring(x, by, w, 54.0f, 14.0f, focused ? 2.5f : 1.0f, focused ? ACC : RGBA(255, 255, 255, 38));
+  gfx_rrect(x, by, w, 54.0f, 14.0f, editing ? RGB(15, 32, 54) : RGB(20, 26, 40));
+  gfx_ring(x, by, w, 54.0f, 14.0f, (focused || editing) ? 2.5f : 1.0f, (focused || editing) ? ACC : RGBA(255, 255, 255, 38));
   char disp[128];
   if (mask && val && *val) {
     size_t len = strlen(val);
@@ -161,7 +171,7 @@ static void draw_field(const char *label, const char *val, int mask, float x, fl
     memset(disp, '*', len);
     disp[len] = 0;
   } else {
-    snprintf(disp, sizeof disp, "%s", (val && *val) ? val : "(not set)");
+    snprintf(disp, sizeof disp, "%s", (val && *val) ? val : "(press OK for TV keyboard)");
   }
   text_draw(disp, x + 18.0f, by + 14.0f, 20, 500, (val && *val) ? RGB(248, 250, 252) : RGBA(148, 163, 184, 150), 0, w - 36.0f, ALIGN_LEFT);
 }
@@ -174,9 +184,9 @@ static void settings_draw(void) {
   glass_draw(lx, ly, lw, lh, 22.0f, 1.0f, 0, 0, NULL);
   text_draw("IPTV Xtream Account", lx + 32.0f, ly + 26.0f, 26, 700, ACC, 0, 0, ALIGN_LEFT);
 
-  draw_field("Server URL (e.g. http://provider.com:8080)", cfg.serverUrl, 0, lx + 32.0f, ly + 74.0f, lw - 64.0f, !topNav.active && colIdx == 0 && rowLeft == 0);
-  draw_field("Username", cfg.username, 0, lx + 32.0f, ly + 170.0f, lw - 64.0f, !topNav.active && colIdx == 0 && rowLeft == 1);
-  draw_field("Password", cfg.password, 1, lx + 32.0f, ly + 266.0f, lw - 64.0f, !topNav.active && colIdx == 0 && rowLeft == 2);
+  draw_field("Server URL (e.g. http://provider.com:8080)", cfg.serverUrl, 0, lx + 32.0f, ly + 74.0f, lw - 64.0f, !topNav.active && colIdx == 0 && rowLeft == 0, editingField == 0);
+  draw_field("Username", cfg.username, 0, lx + 32.0f, ly + 170.0f, lw - 64.0f, !topNav.active && colIdx == 0 && rowLeft == 1, editingField == 1);
+  draw_field("Password", cfg.password, 1, lx + 32.0f, ly + 266.0f, lw - 64.0f, !topNav.active && colIdx == 0 && rowLeft == 2, editingField == 2);
 
   /* Connect & Disconnect buttons */
   float by = ly + 372.0f;
@@ -196,11 +206,18 @@ static void settings_draw(void) {
   /* Right Panel: Playback, Auto-Update & Companion QR */
   float rx = 950.0f, ry = 196.0f, rw = 898.0f, rh = 560.0f;
   glass_draw(rx, ry, rw, rh, 22.0f, 1.0f, 0, 0, NULL);
-  text_draw("Playback & Updates (v3.0.0 Native)", rx + 32.0f, ry + 26.0f, 26, 700, ACC, 0, 0, ALIGN_LEFT);
+
+  char panelTitle[96];
+  snprintf(panelTitle, sizeof panelTitle, "Playback & Updates (v%s Native)", update_current_ver());
+  text_draw(panelTitle, rx + 32.0f, ry + 26.0f, 26, 700, ACC, 0, 0, ALIGN_LEFT);
 
   const char *defPl = strcmp(store_get("default_player", "exo"), "vlc") == 0 ? "External (VLC / MX)" : "Built-in Media3 + FFmpeg";
   const char *updCh = strcmp(update_channel(), "beta") == 0 ? "Beta (v3-native)" : "Stable (main)";
-  const char *updAct = (update_state() == UPD_AVAIL) ? "Install Update Now" : "Check for Updates";
+  const char *updMsg = update_status_msg();
+  char updAct[128];
+  if (update_state() == UPD_AVAIL) snprintf(updAct, sizeof updAct, "Install v%s Now", update_avail_ver());
+  else if (updMsg && *updMsg) snprintf(updAct, sizeof updAct, "%s", updMsg);
+  else snprintf(updAct, sizeof updAct, "Check for Updates");
 
   const char *rLabels[3] = { "Default VOD Player", "Auto-Update Channel", "Software Update" };
   const char *rVals[3]   = { defPl, updCh, updAct };
@@ -210,7 +227,7 @@ static void settings_draw(void) {
     int foc = (!topNav.active && colIdx == 1 && rowRight == i);
     gfx_rrect(rx + 32.0f, iy, rw - 64.0f, 64.0f, 16.0f, foc ? ACC : RGBA(255, 255, 255, 18));
     text_draw(rLabels[i], rx + 56.0f, iy + 18.0f, 21, 600, foc ? RGB(10, 14, 24) : RGB(248, 250, 252), 0, 0, ALIGN_LEFT);
-    text_draw(rVals[i], rx + rw - 56.0f, iy + 18.0f, 21, 700, foc ? RGB(10, 14, 24) : ACC, 0, 0, ALIGN_RIGHT);
+    text_draw(rVals[i], rx + rw - 56.0f, iy + 18.0f, 20, 700, foc ? RGB(10, 14, 24) : ACC, 0, 480.0f, ALIGN_RIGHT);
   }
 
   /* Companion QR Code */
@@ -220,19 +237,13 @@ static void settings_draw(void) {
     text_draw("Scan QR code on your phone to type URLs or search.", rx + 234.0f, ry + 406.0f, 18, 500, RGBA(148, 163, 184, 220), 0, rw - 270.0f, ALIGN_LEFT);
     text_draw(qrUrl, rx + 234.0f, ry + 448.0f, 17, 500, ACC, 0, rw - 270.0f, ALIGN_LEFT);
   }
-
-  /* OSK Overlay when editing a text field */
-  if (editingField >= 0) {
-    gfx_rect(0, 560.0f, SB_W, SB_H - 560.0f, RGBA(8, 11, 18, 230));
-    osk_draw(&osk, 260.0f, 590.0f, SB_W - 520.0f);
-  }
 }
 
 void settings_register(void) {
   static Screen sc = {
     .enter = settings_enter,
+    .leave = settings_leave,
     .key = settings_key,
-    .tick = settings_tick,
     .draw = settings_draw,
     .text = settings_text
   };

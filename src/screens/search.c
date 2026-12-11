@@ -7,9 +7,9 @@
 #include "ui/gfx.h"
 #include "ui/glass.h"
 #include "ui/img.h"
-#include "ui/osk.h"
 #include "ui/text.h"
 #include "ui/sound.h"
+#include <SDL2/SDL.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,9 +19,7 @@
 #define MAX_POOL_PTRS 8192
 
 static char query[128];
-static char lastSearched[128];
-static Osk osk;
-static int inOsk = 1;
+static int inInput = 1;
 
 static const OtvItem *poolPtrs[MAX_POOL_PTRS];
 static const OtvItem *results[MAX_RESULTS];
@@ -46,6 +44,15 @@ static int ci_contains(const char *hay, const char *ndl) {
   return 0;
 }
 
+static void pop_utf8(char *buf) {
+  size_t n = strlen(buf);
+  if (n > 0) {
+    n--;
+    while (n > 0 && (buf[n] & 0xc0) == 0x80) n--;
+    buf[n] = 0;
+  }
+}
+
 static void on_actor_cb(const TmdbActor *actors, int n, void *ud) {
   if ((unsigned)(uintptr_t)ud != searchGen) return;
   if (actors && n > 0) {
@@ -61,7 +68,6 @@ static void run_search_now(void) {
   focusIdx = 0;
   scrollY = 0.0f;
   targetScrollY = 0.0f;
-  snprintf(lastSearched, sizeof lastSearched, "%s", query);
 
   if (strlen(query) < 2) {
     hasActor = 0;
@@ -92,15 +98,19 @@ void search_typed(const char *u) {
 static void search_enter(const void *params) {
   if (params && *(const char *)params) {
     snprintf(query, sizeof query, "%s", (const char *)params);
-    inOsk = 0;
-    osk_close(&osk);
+    inInput = 0;
+    SDL_StopTextInput();
   } else {
     query[0] = 0;
-    inOsk = 1;
-    osk_open(&osk);
+    inInput = 1;
+    SDL_StartTextInput();
   }
   hasActor = 0;
   run_search_now();
+}
+
+static void search_leave(void) {
+  SDL_StopTextInput();
 }
 
 static void search_text(const char *utf8) {
@@ -118,46 +128,61 @@ static void ensure_visible(void) {
 }
 
 static int search_key(int k) {
+  if (k == K_DEL) {
+    pop_utf8(query);
+    run_search_now();
+    return 1;
+  }
+
   if (k == K_BACK) {
-    if (!inOsk && nresults > 0) {
-      inOsk = 1;
-      osk_open(&osk);
+    if (inInput && SDL_IsTextInputActive()) {
+      SDL_StopTextInput();
+      if (nresults > 0) {
+        inInput = 0;
+        return 1;
+      }
+    }
+    if (!inInput && nresults > 0) {
+      inInput = 1;
+      SDL_StartTextInput();
       return 1;
     }
     app_back();
     return 1;
   }
 
-  if (inOsk) {
-    if (k == K_UP && osk.r == 0) {
+  if (inInput) {
+    if (k == K_UP) {
+      SDL_StopTextInput();
       topnav_focus(TAB_SEARCH);
       return 1;
     }
-    if (k == K_DOWN && osk.r == 3 && nresults > 0) {
-      inOsk = 0;
-      osk_close(&osk);
-      focusIdx = 0;
-      sound_focus();
+    if (k == K_DOWN) {
+      if (nresults > 0) {
+        inInput = 0;
+        SDL_StopTextInput();
+        focusIdx = 0;
+        sound_focus();
+      }
       return 1;
     }
-    char before[128];
-    snprintf(before, sizeof before, "%s", query);
-    int r = osk_key(&osk, k, query, sizeof query);
-    if (r == 2) {
-      inOsk = 0;
-      osk_close(&osk);
-      run_search_now();
+    if (k == K_OK) {
+      if (SDL_IsTextInputActive() && nresults > 0) {
+        inInput = 0;
+        SDL_StopTextInput();
+      } else {
+        SDL_StartTextInput();
+      }
       return 1;
     }
-    if (strcmp(before, query) != 0) run_search_now();
-    if (r) return 1;
+    return 1;
   }
 
   /* Grid navigation */
   if (k == K_UP) {
     if (focusIdx < 4) {
-      inOsk = 1;
-      osk_open(&osk);
+      inInput = 1;
+      SDL_StartTextInput();
       sound_focus();
       return 1;
     }
@@ -185,7 +210,6 @@ static int search_key(int k) {
 }
 
 static void search_tick(float dt) {
-  osk_tick(&osk, dt);
   scrollY += (targetScrollY - scrollY) * clampf(dt * 12.0f, 0.0f, 1.0f);
   if (nextActorSearchAt > 0 && app_now() >= nextActorSearchAt) {
     nextActorSearchAt = 0;
@@ -199,25 +223,21 @@ static void search_tick(float dt) {
 static void search_draw(void) {
   /* Search Input Pill */
   float sx = 72.0f, sy = 126.0f, sw = SB_W - 144.0f, sh = 68.0f;
-  glass_draw(sx, sy, sw, sh, 20.0f, 1.0f, inOsk, 0, NULL);
+  glass_draw(sx, sy, sw, sh, 20.0f, 1.0f, inInput && !topNav.active, 0, NULL);
   if (query[0]) {
-    text_draw(query, sx + 30.0f, sy + 18.0f, 28, 700, RGB(255, 255, 255), 0, sw - 240.0f, ALIGN_LEFT);
+    text_draw(query, sx + 30.0f, sy + 18.0f, 28, 700, RGB(255, 255, 255), 0, sw - 280.0f, ALIGN_LEFT);
   } else {
-    text_draw("Search channels, movies, series or actors...", sx + 30.0f, sy + 18.0f, 26, 500, RGBA(148, 163, 184, 190), 0, sw - 240.0f, ALIGN_LEFT);
+    text_draw("Press OK to open TV keyboard and search...", sx + 30.0f, sy + 18.0f, 26, 500, RGBA(148, 163, 184, 190), 0, sw - 280.0f, ALIGN_LEFT);
   }
 
   char cnt[48];
   snprintf(cnt, sizeof cnt, "%d results", nresults);
   text_draw(cnt, sx + sw - 28.0f, sy + 20.0f, 22, 600, ACC, 0, 0, ALIGN_RIGHT);
 
-  if (inOsk) {
-    osk_draw(&osk, 260.0f, 214.0f, SB_W - 520.0f);
-  }
-
-  float resY = inOsk ? 580.0f : 220.0f;
+  float resY = 220.0f;
 
   /* TMDB Actor Spotlight Banner */
-  if (hasActor && !inOsk) {
+  if (hasActor) {
     float ax = 72.0f, ay = resY, aw = SB_W - 144.0f, ah = 132.0f;
     glass_draw(ax, ay, aw, ah, 20.0f, 1.0f, 0, 0, NULL);
     if (topActor.profileUrl[0]) {
@@ -234,7 +254,7 @@ static void search_draw(void) {
     resY += 156.0f;
   }
 
-  if (nresults == 0 && strlen(query) >= 2 && !inOsk) {
+  if (nresults == 0 && strlen(query) >= 2) {
     text_draw("No matching items in loaded categories. Browse a category first to populate search.",
               SB_W * 0.5f, resY + 80.0f, 22, 500, RGBA(148, 163, 184, 220), 0, 1200.0f, ALIGN_CENTER);
     return;
@@ -250,7 +270,7 @@ static void search_draw(void) {
     if (y + ch < resY - 20.0f || y > SB_H + 30.0f) continue;
 
     const OtvItem *it = results[i];
-    int foc = (!inOsk && !topNav.active && focusIdx == i);
+    int foc = (!inInput && !topNav.active && focusIdx == i);
     if (foc) gfx_scale_push(1.04f, 1.04f, x + cw * 0.5f, y + ch * 0.5f);
     gfx_rrect(x, y, cw, ch, 18.0f, RGB(20, 25, 38));
     gfx_rrect(x + 10.0f, y + 10.0f, cw - 20.0f, 196.0f, 12.0f, RGB(12, 16, 26));
@@ -278,6 +298,7 @@ static void search_draw(void) {
 void search_register(void) {
   static Screen sc = {
     .enter = search_enter,
+    .leave = search_leave,
     .key = search_key,
     .tick = search_tick,
     .draw = search_draw,

@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifndef OTV_VER_NAME
 #define OTV_VER_NAME "3.0.2"
@@ -95,11 +96,17 @@ static void on_check_reply(int st, const unsigned char *body, size_t len, void *
 }
 
 void update_check(int manual) {
-  if (U.st == UPD_CHECKING || U.st == UPD_DOWNLOADING) return;
+  if (U.st == UPD_CHECKING || U.st == UPD_DOWNLOADING) {
+    if (manual && U.msg[0]) toast(U.msg, 2500, "UPDATE");
+    return;
+  }
   U.st = UPD_CHECKING;
-  if (manual) toast("Checking GitHub for updates...", 2000, NULL);
+  snprintf(U.msg, sizeof U.msg, "Checking GitHub for updates...");
+  if (manual) toast(U.msg, 2000, NULL);
   const char *base = !strcmp(update_channel(), "stable") ? URL_STABLE : URL_BETA;
-  net_get_timeout(base, 12000, on_check_reply, (void *)(size_t)manual);
+  char url[640];
+  snprintf(url, sizeof url, "%s?t=%lld", base, (long long)time(NULL));
+  net_get_timeout(url, 12000, on_check_reply, (void *)(size_t)manual);
 }
 
 static void on_install_event(const char *payload, void *ud) {

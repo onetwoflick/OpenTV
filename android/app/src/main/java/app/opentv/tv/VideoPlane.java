@@ -50,6 +50,8 @@ public final class VideoPlane {
     private static final Handler ui = new Handler(Looper.getMainLooper());
     /* for the native side: 0 idle, 1 loading, 2 playing, 3 paused, 4 buffering, 5 ended, 6 error (VidState) */
     private static volatile long state, pos, dur, buf, vw, vh, firstFrame, hasMedia, seeking, fpsm, unsup, changed;
+    private static volatile float par = 1.0f;
+    private static volatile int aspectMode = 0; /* 0 = Auto (PAR), 1 = 16:9 Fill, 2 = Zoom */
     private static volatile String error = "", hdr = "";
     private static volatile String audioLines = "", textLines = "";
     private static volatile int audioCur = -1;
@@ -58,6 +60,7 @@ public final class VideoPlane {
     private static int volTarget = 100;
     private static volatile int dtsMode, builtDts = -1;   /* 0 auto, 1 convert, 2 off */
     public static void setDts(int m) { dtsMode = m; run(() -> { if (player != null && builtDts != dtsMode) { release(); } }); }
+    public static void setAspect(final int m) { aspectMode = m; run(VideoPlane::applyPlace); }
 
     private static void run(Runnable r) { if (Looper.myLooper() == Looper.getMainLooper()) r.run(); else ui.post(r); }
 
@@ -158,7 +161,7 @@ public final class VideoPlane {
                 error = e.getErrorCodeName() + (e.getCause() != null ? ": " + e.getCause().getMessage() : ""); state = 6; changed = 1;
                 MainActivity.log("[video] " + error); MainActivity.keepScreen(false); }
             @Override public void onRenderedFirstFrame() { if (firstFrame == 0 && loadAt != 0) MainActivity.log("[video] ev first picture after " + (android.os.SystemClock.elapsedRealtime() - loadAt) + " ms"); firstFrame = 1; }
-            @Override public void onVideoSizeChanged(VideoSize s) { vw = s.width; vh = s.height; applyPlace(); }
+            @Override public void onVideoSizeChanged(VideoSize s) { vw = s.width; vh = s.height; par = (s.pixelWidthHeightRatio > 0.01f) ? s.pixelWidthHeightRatio : 1.0f; applyPlace(); }
             @Override public void onTracksChanged(Tracks t) { readTracks(t); }
             @Override public void onCues(CueGroup g) { cues(g.cues); }
             @Override public void onPositionDiscontinuity(Player.PositionInfo o, Player.PositionInfo n, int reason) { if (reason == Player.DISCONTINUITY_REASON_SEEK) seeking = 1; }
@@ -320,9 +323,16 @@ public final class VideoPlane {
         /* the whole frame fitted inside the box (its shape kept); a crop: the frame scaled so its part fills the box */
         int fw, fh, fx, fy;
         if (p[2] >= 0.999f && p[3] >= 0.999f && p[0] <= 0.001f && p[1] <= 0.001f) {
-            float ar = vw > 0 && vh > 0 ? (float) vw / vh : 16f / 9f;
-            if ((float) bw / bh > ar) { fh = bh; fw = Math.round(bh * ar); } else { fw = bw; fh = Math.round(bw / ar); }
-            fx = (bw - fw) / 2; fy = (bh - fh) / 2;
+            float ar = vw > 0 && vh > 0 ? ((float) vw * par) / vh : 16f / 9f;
+            if (aspectMode == 1) {
+                fw = bw; fh = bh; fx = 0; fy = 0;
+            } else if (aspectMode == 2) {
+                if ((float) bw / bh > ar) { fw = bw; fh = Math.round(bw / ar); } else { fh = bh; fw = Math.round(bh * ar); }
+                fx = (bw - fw) / 2; fy = (bh - fh) / 2;
+            } else {
+                if ((float) bw / bh > ar) { fh = bh; fw = Math.round(bh * ar); } else { fw = bw; fh = Math.round(bw / ar); }
+                fx = (bw - fw) / 2; fy = (bh - fh) / 2;
+            }
         } else {
             fw = Math.round(bw / p[2]); fh = Math.round(bh / p[3]); fx = -Math.round(p[0] * fw); fy = -Math.round(p[1] * fh);
         }

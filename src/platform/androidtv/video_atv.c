@@ -147,6 +147,7 @@ void video_pump(void) {
 }
 /* a live broadcast after a pause: loaded again at its edge, with the same address */
 void video_live_rejoin(void) { if (!url[0]) return; int was = liveSrc; liveSrc = 1; fprintf(stderr, "[video] live: joined again where it is now\n"); load_now(url, 0); liveSrc = was; }
+void video_set_aspect(int mode) { vcall_i("setAspect", mode); }
 /* the picture's edge colours: the plane is a hardware surface the app cannot read (as LG's), so the light round the
    preview box follows the channel's logo, as on the TV */
 int video_edge_colors(uint32_t *out4) { (void)out4; return 0; }

@@ -1,6 +1,7 @@
 #include "screens/player.h"
 #include "core/app.h"
 #include "core/keys.h"
+#include "core/store.h"
 #include "core/video.h"
 #include "core/xtream.h"
 #include "platform/plat.h"
@@ -41,6 +42,8 @@ static double numExpireAt = 0;
 /* Speed presets */
 static const float SPEEDS[] = { 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f };
 static int speedIdx = 2;
+static int aspectMode = 0;
+static const char *ASPECT_NAMES[3] = { "Auto", "16:9 Fill", "Zoom" };
 
 static const char *DOCK_LABELS[8] = {
   "-10s", "Pause", "+10s", "1.0x", "Audio", "Subtitles", "Restart", "Open in VLC"
@@ -50,6 +53,16 @@ static void show_osd(float seconds) {
   osdVisible = 1;
   osdHideAt = app_now() + seconds;
   tween_to(&osdAlpha, 1.0f, 0.18f, EASE_OUT);
+}
+
+static void cycle_aspect(void) {
+  aspectMode = (aspectMode + 1) % 3;
+  video_set_aspect(aspectMode);
+  if (pIsLive) store_set("live_aspect", aspectMode == 1 ? "fill" : aspectMode == 2 ? "zoom" : "auto");
+  char msg[64];
+  snprintf(msg, sizeof msg, "Picture: %s", ASPECT_NAMES[aspectMode]);
+  toast(msg, 2000, "ASPECT");
+  show_osd(4.0f);
 }
 
 static void hide_osd(void) {
@@ -107,6 +120,12 @@ void player_play_item(const OtvItem *item, const OtvItem *lineup, int lineupCoun
   numLen = 0;
   numBuf[0] = 0;
   video_set_rate(1.0f);
+  aspectMode = 0;
+  if (pIsLive) {
+    const char *am = store_get("live_aspect", "auto");
+    aspectMode = !strcmp(am, "fill") ? 1 : !strcmp(am, "zoom") ? 2 : 0;
+  }
+  video_set_aspect(aspectMode);
   start_stream(u, pIsLive);
   show_osd(4.0f);
   sound_quiet(1);
@@ -292,6 +311,7 @@ int player_key(int k) {
   if (pIsLive) {
     if (k == K_UP || k == K_CH_UP) { zap_channel(-1); return 1; }
     if (k == K_DOWN || k == K_CH_DOWN) { zap_channel(1); return 1; }
+    if (k == K_INFO || k == K_RED || k == K_GREEN) { cycle_aspect(); return 1; }
     if (k == K_LEFT || k == K_RIGHT) {
       if (curItem.nstreams > 1) {
         int dir = (k == K_RIGHT) ? 1 : -1;
@@ -300,8 +320,10 @@ int player_key(int k) {
         char msg[64];
         snprintf(msg, sizeof msg, "Stream %d of %d", streamIdx + 1, curItem.nstreams);
         toast(msg, 2200, "LIVE");
+        show_osd(4.0f);
+      } else {
+        cycle_aspect();
       }
-      show_osd(4.0f);
       return 1;
     }
     if (k == K_OK) {
@@ -479,8 +501,11 @@ void player_draw(void) {
       text_draw(stStr, hx + hw - 36.0f, hy + 68.0f, 19, 600, RGBA(203, 213, 225, 220), 0, 0, ALIGN_RIGHT);
     }
 
-    text_draw("Up/Down: Change Channel   |   Left/Right: Switch Stream   |   0-9: Tune   |   Back: Exit",
-              hx + 36.0f, hy + 128.0f, 18, 500, RGBA(148, 163, 184, 210), 0, 0, ALIGN_LEFT);
+    char hints[192];
+    snprintf(hints, sizeof hints,
+             "Up/Down: Channel   |   Left/Right: %s   |   Menu/Info: Aspect (%s)   |   Back: Exit",
+             curItem.nstreams > 1 ? "Stream" : "Aspect", ASPECT_NAMES[aspectMode]);
+    text_draw(hints, hx + 36.0f, hy + 128.0f, 18, 500, RGBA(148, 163, 184, 210), 0, 0, ALIGN_LEFT);
   } else {
     /* VOD / Series Player OSD */
     float hx = 80.0f, hy = 770.0f, hw = SB_W - 160.0f, hh = 248.0f;

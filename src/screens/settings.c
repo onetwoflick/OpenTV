@@ -20,6 +20,7 @@ static int rowLeft = 0;       /* 0=url, 1=user, 2=pass, 3=Connect, 4=Disconnect 
 static int rowRight = 0;      /* 0=Default Player, 1=Update Channel, 2=Check/Install Update */
 
 static int connecting = 0;
+static int phoneSeq = 0;
 static char statusMsg[256];
 static char qrUrl[512];
 
@@ -58,6 +59,7 @@ static void settings_enter(const void *p) {
   }
   httpd_start();
   if (!httpd_url("", qrUrl, sizeof qrUrl)) qrUrl[0] = 0;
+  phoneSeq = httpd_typed(0, NULL, 0);
 }
 
 static void settings_leave(void) {
@@ -159,6 +161,20 @@ static int settings_key(int k) {
   return 0;
 }
 
+static void settings_tick(float dt) {
+  (void)dt;
+  char pbuf[256];
+  int nseq = httpd_typed(phoneSeq, pbuf, sizeof pbuf);
+  if (nseq > phoneSeq) {
+    phoneSeq = nseq;
+    int target = (editingField >= 0) ? editingField : (colIdx == 0 && rowLeft <= 2) ? rowLeft : -1;
+    if (target == 0) snprintf(cfg.serverUrl, sizeof cfg.serverUrl, "%s", pbuf);
+    else if (target == 1) snprintf(cfg.username, sizeof cfg.username, "%s", pbuf);
+    else if (target == 2) snprintf(cfg.password, sizeof cfg.password, "%s", pbuf);
+    if (target >= 0) toast("Received from phone", 1800, "PHONE");
+  }
+}
+
 static void draw_field(const char *label, const char *val, int mask, float x, float y, float w, int focused, int editing) {
   text_draw(label, x, y, 18, 600, editing ? ACC : RGBA(148, 163, 184, 220), 0, 0, ALIGN_LEFT);
   float by = y + 26.0f;
@@ -244,6 +260,7 @@ void settings_register(void) {
     .enter = settings_enter,
     .leave = settings_leave,
     .key = settings_key,
+    .tick = settings_tick,
     .draw = settings_draw,
     .text = settings_text
   };

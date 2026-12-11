@@ -1,5 +1,6 @@
 #include "core/app.h"
 #include "core/keys.h"
+#include "core/httpd.h"
 #include "core/tmdb.h"
 #include "core/xtream.h"
 #include "screens/browser.h"
@@ -32,6 +33,7 @@ static TmdbActor topActor;
 static int hasActor = 0;
 static double nextActorSearchAt = 0;
 static unsigned searchGen = 0;
+static int phoneSeq = 0;
 
 static int ci_contains(const char *hay, const char *ndl) {
   if (!hay || !ndl || !*ndl) return 0;
@@ -106,6 +108,7 @@ static void search_enter(const void *params) {
     SDL_StartTextInput();
   }
   hasActor = 0;
+  phoneSeq = httpd_typed(0, NULL, 0);
   run_search_now();
 }
 
@@ -211,6 +214,13 @@ static int search_key(int k) {
 
 static void search_tick(float dt) {
   scrollY += (targetScrollY - scrollY) * clampf(dt * 12.0f, 0.0f, 1.0f);
+  char pbuf[128];
+  int nseq = httpd_typed(phoneSeq, pbuf, sizeof pbuf);
+  if (nseq > phoneSeq) {
+    phoneSeq = nseq;
+    snprintf(query, sizeof query, "%s", pbuf);
+    run_search_now();
+  }
   if (nextActorSearchAt > 0 && app_now() >= nextActorSearchAt) {
     nextActorSearchAt = 0;
     if (strlen(query) >= 2) {

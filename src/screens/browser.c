@@ -40,6 +40,15 @@ static float targetScrollY = 0.0f;
 static OtvItem *poolItems = NULL;
 static int poolCount = 0;
 static int poolCap = 0;
+static uint32_t poolHash[16384];
+
+static uint32_t fnv_pair(const char *a, const char *b) {
+  uint32_t h = 2166136261u;
+  for (const unsigned char *p = (const unsigned char *)a; *p; p++) { h ^= *p; h *= 16777619u; }
+  h ^= 0xffu; h *= 16777619u;
+  for (const unsigned char *p = (const unsigned char *)b; *p; p++) { h ^= *p; h *= 16777619u; }
+  return h ? h : 1u;
+}
 
 static void pool_add_list(const OtvItemList *list) {
   if (!list || list->count <= 0) return;
@@ -49,14 +58,13 @@ static void pool_add_list(const OtvItemList *list) {
     if (!poolItems) return;
   }
   for (int i = 0; i < list->count && poolCount < poolCap; i++) {
-    /* Avoid exact duplicate streamUrl + title */
+    uint32_t h = fnv_pair(list->items[i].title, list->items[i].streamUrl);
+    uint32_t slot = h & 16383u;
     int dup = 0;
-    for (int j = 0; j < poolCount; j++) {
-      if (strcmp(poolItems[j].title, list->items[i].title) == 0 &&
-          strcmp(poolItems[j].streamUrl, list->items[i].streamUrl) == 0) {
-        dup = 1;
-        break;
-      }
+    for (int probe = 0; probe < 16; probe++) {
+      uint32_t s = (slot + (uint32_t)probe) & 16383u;
+      if (poolHash[s] == 0) { poolHash[s] = h; break; }
+      if (poolHash[s] == h) { dup = 1; break; }
     }
     if (!dup) poolItems[poolCount++] = list->items[i];
   }

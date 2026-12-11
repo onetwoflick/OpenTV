@@ -10,6 +10,7 @@
 #include "core/pace.h"
 #include "core/video.h"
 #include "core/tmdb.h"
+#include "core/update.h"
 #include "ui/gfx.h"
 #include "ui/text.h"
 #include "ui/img.h"
@@ -60,6 +61,8 @@ int main(int argc, char **argv) {
   store_init(plat_data_dir());
   net_init(ca);
   tmdb_init();
+  update_init();
+  update_check(0);
   gfx_init(dw, dh);
   text_init(plat_asset_dir(), dh > 0 ? (float)dh / 1080.0f : 1.0f);
   img_init(plat_data_dir());

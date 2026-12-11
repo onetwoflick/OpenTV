@@ -33,6 +33,7 @@ static float targetScrollY = 0.0f;
 static TmdbActor topActor;
 static int hasActor = 0;
 static double nextActorSearchAt = 0;
+static unsigned searchGen = 0;
 
 static int ci_contains(const char *hay, const char *ndl) {
   if (!hay || !ndl || !*ndl) return 0;
@@ -46,7 +47,7 @@ static int ci_contains(const char *hay, const char *ndl) {
 }
 
 static void on_actor_cb(const TmdbActor *actors, int n, void *ud) {
-  (void)ud;
+  if ((unsigned)(uintptr_t)ud != searchGen) return;
   if (actors && n > 0) {
     topActor = actors[0];
     hasActor = 1;
@@ -188,7 +189,10 @@ static void search_tick(float dt) {
   scrollY += (targetScrollY - scrollY) * clampf(dt * 12.0f, 0.0f, 1.0f);
   if (nextActorSearchAt > 0 && app_now() >= nextActorSearchAt) {
     nextActorSearchAt = 0;
-    if (strlen(query) >= 2) tmdb_search_actor(query, on_actor_cb, NULL);
+    if (strlen(query) >= 2) {
+      searchGen++;
+      tmdb_search_actor(query, on_actor_cb, (void *)(uintptr_t)searchGen);
+    }
   }
 }
 

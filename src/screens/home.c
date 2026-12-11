@@ -16,32 +16,33 @@ typedef struct {
 
 static const HomeCard LIVE_CARDS[] = {
   { "MALAYALAM LIVE", "News, Entertainment & Movies", "malayalam", RGB(229, 57, 53), RGB(183, 28, 28) },
-  { "LIVE NBA GAMES", "Live Games & In-Arena Feeds", "nba", RGB(201, 8, 42), RGB(23, 64, 139) },
-  { "US SPORTS & ESPN+", "NFL, UFC, MMA & Sports", "us_sports", RGB(5, 150, 105), RGB(6, 95, 70) },
-  { "US NEWS", "CNN, FOX, MSNBC & Live News", "us_news", RGB(37, 99, 235), RGB(29, 78, 216) },
-  { "TAMIL & SOUTH", "Tamil, Telugu & Kannada Live", "tamil", RGB(13, 148, 136), RGB(17, 94, 89) },
-  { "HINDI LIVE", "Hindi News & Entertainment", "hindi", RGB(147, 51, 234), RGB(88, 28, 135) },
-  { "US ENTERTAINMENT", "USA Networks & General", "us_entertainment", RGB(234, 88, 12), RGB(154, 52, 18) }
+  { "LIVE NBA GAMES", "Live Games & In-Arena Feeds", "live-nba", RGB(201, 8, 42), RGB(23, 64, 139) },
+  { "US SPORTS & ESPN+", "NFL, UFC, MMA & Sports", "live-sports", RGB(5, 150, 105), RGB(6, 95, 70) },
+  { "US NEWS", "CNN, FOX, MSNBC & Live News", "live-news", RGB(37, 99, 235), RGB(29, 78, 216) },
+  { "US ENTERTAINMENT", "USA Entertainment & Premium", "live-ent", RGB(234, 88, 12), RGB(154, 52, 18) },
+  { "US LOCAL STATIONS", "ABC, CBS, NBC, FOX, PBS, CW", "live-local", RGB(13, 148, 136), RGB(17, 94, 89) },
+  { "ENGLISH ALL (CURATED)", "News, Sports & Entertainment", "english", RGB(147, 51, 234), RGB(88, 28, 135) }
 };
 
 static const HomeCard MOVIE_CARDS[] = {
-  { "MALAYALAM", "Latest & Classic Malayalam Cinema", "malayalam", RGB(229, 57, 53), RGB(183, 28, 28) },
-  { "MALAYALAM DUBBED", "Pan-Indian & Global Dubbed", "malayalam_dubbed", RGB(217, 70, 239), RGB(112, 26, 117) },
-  { "TAMIL MOVIES", "Kollywood Hits & Classics", "tamil", RGB(13, 148, 136), RGB(17, 94, 89) },
-  { "HINDI MOVIES", "Bollywood Blockbusters", "hindi", RGB(147, 51, 234), RGB(88, 28, 135) },
-  { "TELUGU MOVIES", "Tollywood Action & Drama", "telugu", RGB(245, 158, 11), RGB(180, 83, 9) },
-  { "KANNADA MOVIES", "Sandalwood Cinema", "kannada", RGB(5, 150, 105), RGB(6, 95, 70) },
-  { "ENGLISH MOVIES", "Hollywood & International", "english", RGB(37, 99, 235), RGB(30, 58, 138) },
-  { "NEW RELEASES", "Recently Added 2025-2026", "new_releases", RGB(239, 68, 68), RGB(127, 29, 29) },
-  { "4K UHD MOVIES", "Ultra HD & HDR Streams", "4k", RGB(14, 165, 233), RGB(3, 105, 161) },
-  { "KIDS & FAMILY", "Animation & Family", "kids", RGB(236, 72, 153), RGB(157, 23, 77) },
-  { "HORROR", "Thrillers & Horror", "horror", RGB(71, 85, 105), RGB(15, 23, 42) }
+  { "MALAYALAM MOVIES", "Latest & Classic Malayalam Cinema", "vod-malayalam", RGB(229, 57, 53), RGB(183, 28, 28) },
+  { "SOUTH INDIAN", "Tamil, Telugu, Kannada & Malayalam", "vod-south-indian", RGB(13, 148, 136), RGB(17, 94, 89) },
+  { "NEW RELEASES", "Recently Added Latest Movies", "vod-latest", RGB(239, 68, 68), RGB(127, 29, 29) },
+  { "4K UHD MOVIES", "Ultra HD & HDR Streams", "vod-4k", RGB(14, 165, 233), RGB(3, 105, 161) },
+  { "NETFLIX 4K", "Netflix Originals & 4K Films", "vod-netflix-4k", RGB(220, 38, 38), RGB(127, 29, 29) },
+  { "NETFLIX MOVIES", "Netflix English & Global", "vod-netflix", RGB(185, 28, 28), RGB(69, 10, 10) },
+  { "DISNEY+", "Disney, Pixar & Marvel", "vod-disney", RGB(37, 99, 235), RGB(30, 58, 138) },
+  { "HBO & PRIME", "HBO Max & Amazon Prime", "vod-hbo-prime", RGB(147, 51, 234), RGB(88, 28, 135) },
+  { "VOD SPORTS", "Sports Replays & Documentaries", "vod-sports", RGB(5, 150, 105), RGB(6, 95, 70) },
+  { "APPLE TV+", "Apple Originals", "vod-apple", RGB(71, 85, 105), RGB(15, 23, 42) },
+  { "PARAMOUNT+", "Paramount Movies", "vod-paramount", RGB(245, 158, 11), RGB(180, 83, 9) }
 };
 
 static const HomeCard SERIES_CARDS[] = {
-  { "MALAYALAM SERIES", "Malayalam Web Series & Shows", "malayalam", RGB(229, 57, 53), RGB(183, 28, 28) },
-  { "HINDI SERIES", "Hindi Web Series", "hindi", RGB(147, 51, 234), RGB(88, 28, 135) },
-  { "ENGLISH SERIES", "Drama, Sci-Fi & Comedy", "english", RGB(37, 99, 235), RGB(30, 58, 138) },
+  { "INDIAN SERIES", "Malayalam, Hindi & Indian Shows", "indian", RGB(229, 57, 53), RGB(183, 28, 28) },
+  { "NETFLIX SERIES", "Netflix Originals & Shows", "netflix", RGB(185, 28, 28), RGB(69, 10, 10) },
+  { "NEW & LATEST", "Recently Added TV Shows", "latest", RGB(37, 99, 235), RGB(30, 58, 138) },
+  { "DOCUMENTARIES", "Docuseries & Specials", "doc", RGB(5, 150, 105), RGB(6, 95, 70) },
   { "ALL SERIES", "Browse Complete Catalog", "all", RGB(13, 148, 136), RGB(17, 94, 89) }
 };
 

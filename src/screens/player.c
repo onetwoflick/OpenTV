@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_LINEUP 2048
+#define MAX_LINEUP 512
 
 static int pOpen = 0;
 static int pIsLive = 0;

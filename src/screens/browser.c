@@ -14,7 +14,7 @@
 #include <string.h>
 
 #define MAX_PILLS 40
-#define MAX_POOL 8192
+#define MAX_POOL 4096
 
 static BrowseParams curParams;
 static OtvItemList curList;
@@ -90,14 +90,8 @@ void browser_preload_search_pool(void) {
   if (preloaded || poolCount > 200) return;
   preloaded = 1;
   xtream_fetch_vod("vod-malayalam", on_preload_loaded, NULL);
-  xtream_fetch_vod("vod-south-indian", on_preload_loaded, NULL);
   xtream_fetch_vod("vod-latest", on_preload_loaded, NULL);
-  xtream_fetch_live("malayalam", on_preload_loaded, NULL);
   xtream_fetch_live("live-nba", on_preload_loaded, NULL);
-  for (int i = 0; i < m3u_feed_count() && i < 2; i++) {
-    const FreeFeedDef *f = m3u_feed_get(i);
-    if (f) m3u_fetch_feed(f, on_preload_loaded, NULL);
-  }
 }
 
 static void rebuild_filter(void) {
@@ -190,11 +184,11 @@ void browser_open(const BrowseParams *p) {
 
 static void ensure_visible(int isPoster) {
   int row = focusIdx / 4;
+  float ch = isPoster ? 532.0f : 252.0f;
   float rowH = isPoster ? 564.0f : 284.0f;
   float y = 264.0f + row * rowH;
-  float viewH = SB_H - 280.0f;
-  if (y - targetScrollY > viewH - rowH + 140.0f) {
-    targetScrollY = y - (viewH - rowH + 140.0f);
+  if (y + ch - targetScrollY > SB_H - 36.0f) {
+    targetScrollY = y + ch - (SB_H - 36.0f);
   } else if (y - targetScrollY < 264.0f) {
     targetScrollY = y - 264.0f;
   }
@@ -378,7 +372,7 @@ static void browser_draw(void) {
       gfx_rrect(x, y, cw, ch, 18.0f, RGB(22, 29, 46));
 
       /* Poster / Logo area (portrait 2:3 for VOD/Series, landscape for Live TV) */
-      float imgH = isPoster ? 440.0f : 155.0f;
+      float imgH = isPoster ? 424.0f : 155.0f;
       gfx_rrect(x + 10.0f, y + 10.0f, cw - 20.0f, imgH, 12.0f, RGB(12, 16, 26));
       if (it->logo[0]) {
         float asp = 0.0f;
@@ -399,7 +393,7 @@ static void browser_draw(void) {
 
       /* Text area */
       if (isPoster) {
-        text_draw_wrapped(it->title, x + 16.0f, y + imgH + 16.0f, cw - 32.0f, 2, 25, 700, RGB(255, 255, 255), 0, ALIGN_LEFT, 31.0f);
+        text_draw_wrapped(it->title, x + 16.0f, y + imgH + 16.0f, cw - 32.0f, 2, 29, 700, RGB(255, 255, 255), 0, ALIGN_LEFT, 34.0f);
       } else {
         float ty = y + imgH + 22.0f;
         text_draw(it->title, x + 18.0f, ty, 23, 700, RGB(255, 255, 255), 0, cw - 36.0f, ALIGN_LEFT);

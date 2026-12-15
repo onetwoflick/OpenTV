@@ -113,6 +113,8 @@ static Img *done_pop(void) { /* the same order as the loading: a backdrop first,
   Img *im = *pp; if (im) { *pp = im->dnext; im->dnext = NULL; im->inDone = 0; dn--; } return im; }
 #if defined(SB_WEBOS) || defined(SB_TIZEN) /* (the TVs) */
 static long usedBytes, budgetBytes = 40L * 1024 * 1024; /* the TVs have little memory to spare */
+#elif defined(SB_ANDROIDTV)
+static long usedBytes, budgetBytes = 48L * 1024 * 1024; /* keep 32-bit Android TV boxes well under OOM */
 #else
 static long usedBytes, budgetBytes = 96L * 1024 * 1024;
 #endif
@@ -122,6 +124,8 @@ static char cacheDir[1024];
 static long stNet, stOrig, stThumb, stEvict, stRe, stNeg; static float waitMs[128]; static int waitN;
 #if defined(SB_TIZEN)
 #define WORKERS 3   /* one core: fewer threads, each connection used more (a new TLS handshake there is ~1 s) */
+#elif defined(SB_ANDROIDTV)
+#define WORKERS 4
 #else
 #define WORKERS 6   /* mostly waiting on the network; the decoding itself is limited to two at a time (dec_enter) */
 #endif

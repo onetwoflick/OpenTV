@@ -305,23 +305,25 @@ static void detail_draw(void) {
   if (hasTmdb && tmdbDet.ncast > 0) {
     text_draw("Top Cast (Click actor to search films)", ix, 534.0f, 22, 700, RGB(226, 232, 240), 0, 0, ALIGN_LEFT);
     int show = tmdbDet.ncast < 8 ? tmdbDet.ncast : 8;
-    float cx0 = ix, cy = 580.0f, cw = 152.0f, ch = 220.0f, gap = 16.0f;
+    float cx0 = ix, cy = 580.0f, cw = 166.0f, ch = 228.0f, gap = 16.0f;
     for (int i = 0; i < show; i++) {
       float cx = cx0 + i * (cw + gap);
       if (cx + cw > SB_W - 40.0f) break;
       int foc = (focusRow == 1 && !topNav.active && castIdx == i);
       if (foc) gfx_scale_push(1.06f, 1.06f, cx + cw * 0.5f, cy + ch * 0.5f);
-      gfx_rrect(cx, cy, cw, ch, 16.0f, RGB(22, 28, 42));
+      gfx_rrect(cx, cy, cw, ch, 16.0f, RGB(22, 29, 46));
       if (tmdbDet.cast[i].profileUrl[0]) {
         float asp = 0.0f;
         GLuint ctex = img_get(tmdbDet.cast[i].profileUrl, 150, 150, &asp);
-        if (ctex) gfx_image(ctex, cx + 16.0f, cy + 14.0f, cw - 32.0f, 120.0f, 12.0f, 0xffffffffu, 0, 0, 1, 1);
+        if (ctex) gfx_image(ctex, cx + 18.0f, cy + 14.0f, cw - 36.0f, 126.0f, 12.0f, 0xffffffffu, 0, 0, 1, 1);
       }
-      text_draw(tmdbDet.cast[i].name, cx + 10.0f, cy + 146.0f, 16, 700, RGB(248, 250, 252), 0, cw - 20.0f, ALIGN_CENTER);
-      text_draw(tmdbDet.cast[i].character, cx + 10.0f, cy + 174.0f, 14, 500, RGBA(148, 163, 184, 220), 0, cw - 20.0f, ALIGN_CENTER);
+      text_draw(tmdbDet.cast[i].name, cx + cw * 0.5f, cy + 150.0f, 17, 700, RGB(255, 255, 255), 0, cw - 16.0f, ALIGN_CENTER);
+      text_draw(tmdbDet.cast[i].character, cx + cw * 0.5f, cy + 180.0f, 14, 500, RGBA(148, 163, 184, 225), 0, cw - 16.0f, ALIGN_CENTER);
       if (foc) {
-        gfx_ring_out(cx, cy, cw, ch, 16.0f, 3.0f, ACC);
+        gfx_ring_out(cx, cy, cw, ch, 16.0f, 3.5f, ACC);
         gfx_scale_pop();
+      } else {
+        gfx_ring(cx, cy, cw, ch, 16.0f, 1.0f, RGBA(148, 163, 184, 48));
       }
     }
   }

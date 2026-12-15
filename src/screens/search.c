@@ -18,7 +18,7 @@
 #include <string.h>
 
 #define MAX_RESULTS 120
-#define MAX_POOL_PTRS 8192
+#define MAX_POOL_PTRS 4096
 
 static char query[128];
 static int inInput = 1;
@@ -188,11 +188,15 @@ static void search_text(const char *utf8) {
 
 static void ensure_visible(void) {
   int row = focusIdx / 4;
+  float ch = 488.0f;
   float rowH = 520.0f;
   float base = hasActor ? 376.0f : 220.0f;
   float y = base + row * rowH;
-  if (y - targetScrollY > SB_H - 360.0f) targetScrollY = y - (SB_H - 360.0f);
-  if (y - targetScrollY < base) targetScrollY = y - base;
+  if (y + ch - targetScrollY > SB_H - 36.0f) {
+    targetScrollY = y + ch - (SB_H - 36.0f);
+  } else if (y - targetScrollY < 220.0f) {
+    targetScrollY = y - 220.0f;
+  }
   if (targetScrollY < 0.0f) targetScrollY = 0.0f;
 }
 
@@ -211,11 +215,6 @@ static int search_key(int k) {
         return 1;
       }
     }
-    if (!inInput && nresults > 0) {
-      inInput = 1;
-      SDL_StartTextInput();
-      return 1;
-    }
     app_back();
     return 1;
   }
@@ -227,18 +226,20 @@ static int search_key(int k) {
       return 1;
     }
     if (k == K_DOWN) {
+      SDL_StopTextInput();
       if (nresults > 0) {
         inInput = 0;
-        SDL_StopTextInput();
         focusIdx = 0;
         sound_focus();
       }
       return 1;
     }
     if (k == K_OK) {
-      if (SDL_IsTextInputActive() && nresults > 0) {
+      SDL_StopTextInput();
+      if (nresults > 0) {
         inInput = 0;
-        SDL_StopTextInput();
+        focusIdx = 0;
+        sound_focus();
       } else {
         SDL_StartTextInput();
       }
@@ -297,6 +298,78 @@ static void search_tick(float dt) {
 }
 
 static void search_draw(void) {
+  float resY = 220.0f;
+
+  /* TMDB Actor Spotlight Banner (scrolls cleanly with results) */
+  if (hasActor) {
+    float ax = 72.0f, ay = resY - scrollY, aw = SB_W - 144.0f, ah = 132.0f;
+    if (ay + ah > 190.0f && ay < SB_H) {
+      glass_draw(ax, ay, aw, ah, 20.0f, 1.0f, 0, 0, NULL);
+      if (topActor.profileUrl[0]) {
+        float asp = 0.0f;
+        GLuint atex = img_get(topActor.profileUrl, 120, 120, &asp);
+        if (atex) gfx_image(atex, ax + 18.0f, ay + 16.0f, 100.0f, 100.0f, 50.0f, 0xffffffffu, 0, 0, 1, 1);
+      }
+      char actorHdr[192];
+      if (actorMatched > 0) snprintf(actorHdr, sizeof actorHdr, "%s  (%d films in catalog)", topActor.name, actorMatched);
+      else snprintf(actorHdr, sizeof actorHdr, "%s", topActor.name);
+      text_draw(actorHdr, ax + 140.0f, ay + 24.0f, 30, 700, RGB(255, 255, 255), 0, aw - 180.0f, ALIGN_LEFT);
+      if (topActor.knownFor[0]) {
+        char kf[300];
+        snprintf(kf, sizeof kf, "Known for: %s", topActor.knownFor);
+        text_draw(kf, ax + 140.0f, ay + 70.0f, 20, 500, ACC, 0, aw - 180.0f, ALIGN_LEFT);
+      }
+    }
+    resY += 156.0f;
+  }
+
+  if (nresults == 0 && strlen(query) >= 2) {
+    text_draw("Searching catalog...", SB_W * 0.5f, resY + 80.0f, 22, 500, RGBA(148, 163, 184, 220), 0, 1200.0f, ALIGN_CENTER);
+  } else {
+    /* 4-Column Portrait Results Grid */
+    float cw = 330.0f, ch = 488.0f, rowH = 520.0f, gap = 56.0f, x0 = 216.0f;
+    for (int i = 0; i < nresults; i++) {
+      int row = i / 4;
+      int col = i % 4;
+      float x = x0 + col * (cw + gap);
+      float y = resY + row * rowH - scrollY;
+      if (y + ch < 190.0f || y > SB_H + 30.0f) continue;
+
+      const OtvItem *it = results[i];
+      int foc = (!inInput && !topNav.active && focusIdx == i);
+      if (foc) gfx_scale_push(1.04f, 1.04f, x + cw * 0.5f, y + ch * 0.5f);
+      gfx_rrect(x, y, cw, ch, 18.0f, RGB(22, 29, 46));
+      gfx_rrect(x + 10.0f, y + 10.0f, cw - 20.0f, 382.0f, 12.0f, RGB(12, 16, 26));
+      if (it->logo[0]) {
+        float asp = 0.0f;
+        GLuint tex = img_get(it->logo, 320, 460, &asp);
+        if (tex) {
+          float bw = cw - 20.0f, bh = 374.0f, dw = bw, dh = bh;
+          if (asp > 0.01f) {
+            if (bw / bh > asp) { dh = bh; dw = bh * asp; }
+            else { dw = bw; dh = bw / asp; }
+          }
+          gfx_image(tex, x + 10.0f + (bw - dw) * 0.5f, y + 14.0f + (bh - dh) * 0.5f, dw, dh, 10.0f, 0xffffffffu, 0, 0, 1, 1);
+        }
+      }
+      if (it->isVod || it->isSeries) {
+        text_draw_wrapped(it->title, x + 16.0f, y + 402.0f, cw - 32.0f, 2, 28, 700, RGB(255, 255, 255), 0, ALIGN_LEFT, 33.0f);
+      } else {
+        text_draw(it->title, x + 16.0f, y + 406.0f, 22, 700, RGB(255, 255, 255), 0, cw - 32.0f, ALIGN_LEFT);
+        text_draw(it->category, x + 16.0f, y + 440.0f, 16, 500, RGBA(148, 163, 184, 230), 0, cw - 32.0f, ALIGN_LEFT);
+      }
+      if (foc) {
+        gfx_ring_out(x, y, cw, ch, 18.0f, 4.0f, ACC);
+        gfx_scale_pop();
+      } else {
+        gfx_ring(x, y, cw, ch, 18.0f, 1.5f, RGBA(148, 163, 184, 55));
+      }
+    }
+  }
+
+  /* Mask scrolled content cleanly above Search Input Pill */
+  gfx_rect(0, 0, SB_W, 206.0f, RGB(10, 14, 24));
+
   /* Search Input Pill */
   float sx = 72.0f, sy = 126.0f, sw = SB_W - 144.0f, sh = 68.0f;
   glass_draw(sx, sy, sw, sh, 20.0f, 1.0f, inInput && !topNav.active, 0, NULL);
@@ -309,74 +382,6 @@ static void search_draw(void) {
   char cnt[48];
   snprintf(cnt, sizeof cnt, "%d results", nresults);
   text_draw(cnt, sx + sw - 28.0f, sy + 20.0f, 22, 600, ACC, 0, 0, ALIGN_RIGHT);
-
-  float resY = 220.0f;
-
-  /* TMDB Actor Spotlight Banner */
-  if (hasActor) {
-    float ax = 72.0f, ay = resY, aw = SB_W - 144.0f, ah = 132.0f;
-    glass_draw(ax, ay, aw, ah, 20.0f, 1.0f, 0, 0, NULL);
-    if (topActor.profileUrl[0]) {
-      float asp = 0.0f;
-      GLuint atex = img_get(topActor.profileUrl, 120, 120, &asp);
-      if (atex) gfx_image(atex, ax + 18.0f, ay + 16.0f, 100.0f, 100.0f, 50.0f, 0xffffffffu, 0, 0, 1, 1);
-    }
-    char actorHdr[192];
-    if (actorMatched > 0) snprintf(actorHdr, sizeof actorHdr, "%s  (%d films in catalog)", topActor.name, actorMatched);
-    else snprintf(actorHdr, sizeof actorHdr, "%s", topActor.name);
-    text_draw(actorHdr, ax + 140.0f, ay + 24.0f, 30, 700, RGB(255, 255, 255), 0, aw - 180.0f, ALIGN_LEFT);
-    if (topActor.knownFor[0]) {
-      char kf[300];
-      snprintf(kf, sizeof kf, "Known for: %s", topActor.knownFor);
-      text_draw(kf, ax + 140.0f, ay + 70.0f, 20, 500, ACC, 0, aw - 180.0f, ALIGN_LEFT);
-    }
-    resY += 156.0f;
-  }
-
-  if (nresults == 0 && strlen(query) >= 2) {
-    text_draw("Searching catalog...", SB_W * 0.5f, resY + 80.0f, 22, 500, RGBA(148, 163, 184, 220), 0, 1200.0f, ALIGN_CENTER);
-    return;
-  }
-
-  /* 4-Column Portrait Results Grid */
-  float cw = 330.0f, ch = 488.0f, rowH = 520.0f, gap = 56.0f, x0 = 216.0f;
-  for (int i = 0; i < nresults; i++) {
-    int row = i / 4;
-    int col = i % 4;
-    float x = x0 + col * (cw + gap);
-    float y = resY + row * rowH - scrollY;
-    if (y + ch < resY - 20.0f || y > SB_H + 30.0f) continue;
-
-    const OtvItem *it = results[i];
-    int foc = (!inInput && !topNav.active && focusIdx == i);
-    if (foc) gfx_scale_push(1.04f, 1.04f, x + cw * 0.5f, y + ch * 0.5f);
-    gfx_rrect(x, y, cw, ch, 18.0f, RGB(22, 29, 46));
-    gfx_rrect(x + 10.0f, y + 10.0f, cw - 20.0f, 396.0f, 12.0f, RGB(12, 16, 26));
-    if (it->logo[0]) {
-      float asp = 0.0f;
-      GLuint tex = img_get(it->logo, 320, 460, &asp);
-      if (tex) {
-        float bw = cw - 20.0f, bh = 388.0f, dw = bw, dh = bh;
-        if (asp > 0.01f) {
-          if (bw / bh > asp) { dh = bh; dw = bh * asp; }
-          else { dw = bw; dh = bw / asp; }
-        }
-        gfx_image(tex, x + 10.0f + (bw - dw) * 0.5f, y + 14.0f + (bh - dh) * 0.5f, dw, dh, 10.0f, 0xffffffffu, 0, 0, 1, 1);
-      }
-    }
-    if (it->isVod || it->isSeries) {
-      text_draw_wrapped(it->title, x + 16.0f, y + 414.0f, cw - 32.0f, 2, 24, 700, RGB(255, 255, 255), 0, ALIGN_LEFT, 30.0f);
-    } else {
-      text_draw(it->title, x + 16.0f, y + 416.0f, 22, 700, RGB(255, 255, 255), 0, cw - 32.0f, ALIGN_LEFT);
-      text_draw(it->category, x + 16.0f, y + 448.0f, 16, 500, RGBA(148, 163, 184, 230), 0, cw - 32.0f, ALIGN_LEFT);
-    }
-    if (foc) {
-      gfx_ring_out(x, y, cw, ch, 18.0f, 4.0f, ACC);
-      gfx_scale_pop();
-    } else {
-      gfx_ring(x, y, cw, ch, 18.0f, 1.5f, RGBA(148, 163, 184, 55));
-    }
-  }
 }
 
 void search_register(void) {

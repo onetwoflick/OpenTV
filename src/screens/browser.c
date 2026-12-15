@@ -374,8 +374,8 @@ static void browser_draw(void) {
       int focused = (!inPills && !topNav.active && focusIdx == idx);
       if (focused) gfx_scale_push(1.04f, 1.04f, x + cw * 0.5f, y + ch * 0.5f);
 
-      /* Card base */
-      gfx_rrect(x, y, cw, ch, 18.0f, RGB(20, 25, 38));
+      /* Card base (vibrant elevated slate surface) */
+      gfx_rrect(x, y, cw, ch, 18.0f, RGB(22, 29, 46));
 
       /* Poster / Logo area (portrait 2:3 for VOD/Series, landscape for Live TV) */
       float imgH = isPoster ? 440.0f : 155.0f;
@@ -398,17 +398,21 @@ static void browser_draw(void) {
       }
 
       /* Text area */
-      float ty = y + imgH + 22.0f;
-      text_draw(it->title, x + 18.0f, ty, 22, 700, RGB(248, 250, 252), 0, cw - 36.0f, ALIGN_LEFT);
-      if (it->category[0]) {
-        text_draw(it->category, x + 18.0f, ty + 34.0f, 16, 500, RGBA(148, 163, 184, 220), 0, cw - 36.0f, ALIGN_LEFT);
+      if (isPoster) {
+        text_draw_wrapped(it->title, x + 16.0f, y + imgH + 16.0f, cw - 32.0f, 2, 25, 700, RGB(255, 255, 255), 0, ALIGN_LEFT, 31.0f);
+      } else {
+        float ty = y + imgH + 22.0f;
+        text_draw(it->title, x + 18.0f, ty, 23, 700, RGB(255, 255, 255), 0, cw - 36.0f, ALIGN_LEFT);
+        if (it->category[0]) {
+          text_draw(it->category, x + 18.0f, ty + 34.0f, 16, 500, RGBA(148, 163, 184, 230), 0, cw - 36.0f, ALIGN_LEFT);
+        }
       }
 
       if (focused) {
-        gfx_ring_out(x, y, cw, ch, 18.0f, 3.5f, ACC);
+        gfx_ring_out(x, y, cw, ch, 18.0f, 4.0f, ACC);
         gfx_scale_pop();
       } else {
-        gfx_ring(x, y, cw, ch, 18.0f, 1.0f, RGBA(255, 255, 255, 28));
+        gfx_ring(x, y, cw, ch, 18.0f, 1.5f, RGBA(148, 163, 184, 55));
       }
     }
   }

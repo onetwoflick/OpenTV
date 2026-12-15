@@ -96,10 +96,9 @@ static const char *TAB_LABELS[TAB_COUNT] = {
 };
 
 static void layout_topnav(void) {
-  float x = 310.0f;
+  float x = 316.0f;
   for (int i = 0; i < TAB_COUNT; i++) {
-    float tw = text_width(TAB_LABELS[i], 24, 600, 0);
-    float w = tw + 44.0f;
+    float w = (i == TAB_SEARCH) ? 260.0f : (text_width(TAB_LABELS[i], 27, 700, 0) + 50.0f);
     topNav.chipX[i] = x;
     topNav.chipW[i] = w;
     x += w + 14.0f;
@@ -169,35 +168,51 @@ void topnav_tick(float dt) {
 void topnav_draw(void) {
   if (!topNav.laidOut) layout_topnav();
 
-  /* Top subtle glass header bar */
-  gfx_rrect(48.0f, 24.0f, SB_W - 96.0f, 76.0f, 22.0f, RGBA(18, 22, 36, 200));
-  gfx_ring(48.0f, 24.0f, SB_W - 96.0f, 76.0f, 22.0f, 1.5f, RGBA(255, 255, 255, 28));
+  /* Vibrant Midnight Navy Top Bar */
+  gfx_rrect(44.0f, 20.0f, SB_W - 88.0f, 88.0f, 24.0f, RGBA(17, 24, 39, 238));
+  gfx_ring(44.0f, 20.0f, SB_W - 88.0f, 88.0f, 24.0f, 1.5f, RGBA(148, 163, 184, 60));
 
   /* Brand Title */
-  text_draw("OpenTV", 82.0f, 43.0f, 34, 700, RGB(248, 250, 252), 0.0f, 0, ALIGN_LEFT);
+  text_draw("OpenTV", 78.0f, 44.0f, 36, 800, RGB(255, 255, 255), 0.0f, 0, ALIGN_LEFT);
   char verBadge[40];
   snprintf(verBadge, sizeof verBadge, "v%s", update_current_ver());
-  text_draw(verBadge, 218.0f, 51.0f, 18, 600, ACC, 0.0f, 0, ALIGN_LEFT);
+  text_draw(verBadge, 218.0f, 54.0f, 19, 700, ACC, 0.0f, 0, ALIGN_LEFT);
+
+  /* Recessed Search Box background */
+  float sbx = topNav.chipX[TAB_SEARCH];
+  float sbw = topNav.chipW[TAB_SEARCH];
+  gfx_rrect(sbx, 33.0f, sbw, 62.0f, 20.0f, RGBA(9, 13, 24, 235));
+  gfx_ring(sbx, 33.0f, sbw, 62.0f, 20.0f, 1.5f, RGBA(148, 163, 184, 80));
 
   /* Active mode pill (synchronized single source of truth!) */
   if (activeModeTab >= 0 && activeModeTab < TAB_COUNT) {
     float ax = topNav.chipX[activeModeTab];
     float aw = topNav.chipW[activeModeTab];
-    gfx_rrect(ax, 36.0f, aw, 52.0f, 16.0f, RGBA(56, 189, 248, 52));
-    gfx_ring(ax, 36.0f, aw, 52.0f, 16.0f, 1.5f, RGBA(56, 189, 248, 160));
+    gfx_rrect(ax, 33.0f, aw, 62.0f, 20.0f, RGBA(56, 189, 248, 86));
+    gfx_ring(ax, 33.0f, aw, 62.0f, 20.0f, 2.5f, RGB(56, 189, 248));
   }
 
   /* Focused gliding pill when D-pad is in TopNav */
   if (topNav.pill.v > 0.01f) {
-    gfx_rrect(topNav.px.v, 36.0f, topNav.pw.v, 52.0f, 16.0f, col_alpha(ACC, 0.88f * topNav.pill.v));
+    gfx_rrect(topNav.px.v, 33.0f, topNav.pw.v, 62.0f, 20.0f, col_alpha(ACC, 0.96f * topNav.pill.v));
   }
 
   for (int i = 0; i < TAB_COUNT; i++) {
     int isFocused = topNav.active && topNav.idx == i;
     int isMode = (i == (int)activeModeTab);
-    uint32_t col = isFocused ? RGB(10, 14, 24) : isMode ? RGB(255, 255, 255) : RGBA(203, 213, 225, 210);
-    float cx = topNav.chipX[i] + topNav.chipW[i] * 0.5f;
-    text_draw(TAB_LABELS[i], cx, 47.0f, 24, isFocused || isMode ? 700 : 500, col, 0.0f, 0, ALIGN_CENTER);
+    uint32_t col = isFocused ? RGB(10, 14, 24) : isMode ? RGB(255, 255, 255) : RGBA(226, 232, 240, 235);
+    if (i == TAB_SEARCH) {
+      float ix = topNav.chipX[i] + 22.0f;
+      float iy = 51.0f;
+      uint32_t icol = isFocused ? RGB(10, 14, 24) : ACC;
+      gfx_ring(ix, iy, 18.0f, 18.0f, 9.0f, 2.5f, icol);
+      gfx_rrect(ix + 14.0f, iy + 14.0f, 8.0f, 3.0f, 1.5f, icol);
+      text_draw("Search...", topNav.chipX[i] + 54.0f, 47.0f, 25, isFocused ? 700 : 600,
+                isFocused ? RGB(10, 14, 24) : RGBA(203, 213, 225, 230), 0.0f, 0, ALIGN_LEFT);
+    } else {
+      float cx = topNav.chipX[i] + topNav.chipW[i] * 0.5f;
+      text_draw(TAB_LABELS[i], cx, 46.0f, 27, isFocused || isMode ? 700 : 600, col, 0.0f, 0, ALIGN_CENTER);
+    }
   }
 
   /* Live Clock on right */
@@ -207,7 +222,7 @@ void topnav_draw(void) {
     char clk[32];
     int hr = lt->tm_hour % 12; if (hr == 0) hr = 12;
     snprintf(clk, sizeof clk, "%d:%02d %s", hr, lt->tm_min, lt->tm_hour >= 12 ? "PM" : "AM");
-    text_draw(clk, SB_W - 82.0f, 47.0f, 24, 600, RGBA(226, 232, 240, 230), 0.0f, 0, ALIGN_RIGHT);
+    text_draw(clk, SB_W - 78.0f, 47.0f, 26, 700, RGB(241, 245, 249), 0.0f, 0, ALIGN_RIGHT);
   }
 }
 

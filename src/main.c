@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
 
     text_frame_begin();
     app_tick(dt);
-    gfx_begin(player_is_live_transparent() ? RGBA(0, 0, 0, 0) : RGB(12, 11, 17));
+    gfx_begin(player_is_live_transparent() ? RGBA(0, 0, 0, 0) : RGB(10, 14, 24));
     app_draw();
     gfx_end();
     img_release_unused(0);

@@ -32,7 +32,7 @@ static int btnIdx = 0;
 static int castIdx = 0;
 
 static void on_tmdb_loaded(const TmdbMovieDetails *det, void *ud) {
-  (void)ud;
+  if ((unsigned)(uintptr_t)ud != detailGen) return;
   loadingTmdb = 0;
   if (det && det->id > 0) {
     tmdbDet = *det;
@@ -88,7 +88,8 @@ static void detail_enter(const void *params) {
   } else {
     loadingTmdb = 1;
     int yr = atoi(curItem.releaseDate);
-    tmdb_fetch_movie(curItem.title, yr, "", on_tmdb_loaded, NULL);
+    const char *lang = (strstr(curItem.category, "MALAYALAM") || strstr(curItem.category, "Malayalam")) ? "ml" : "";
+    tmdb_fetch_movie(curItem.title, yr, lang, on_tmdb_loaded, (void *)(uintptr_t)detailGen);
   }
 }
 

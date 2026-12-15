@@ -350,7 +350,7 @@ static void search_draw(void) {
     const OtvItem *it = results[i];
     int foc = (!inInput && !topNav.active && focusIdx == i);
     if (foc) gfx_scale_push(1.04f, 1.04f, x + cw * 0.5f, y + ch * 0.5f);
-    gfx_rrect(x, y, cw, ch, 18.0f, RGB(20, 25, 38));
+    gfx_rrect(x, y, cw, ch, 18.0f, RGB(22, 29, 46));
     gfx_rrect(x + 10.0f, y + 10.0f, cw - 20.0f, 396.0f, 12.0f, RGB(12, 16, 26));
     if (it->logo[0]) {
       float asp = 0.0f;
@@ -364,11 +364,17 @@ static void search_draw(void) {
         gfx_image(tex, x + 10.0f + (bw - dw) * 0.5f, y + 14.0f + (bh - dh) * 0.5f, dw, dh, 10.0f, 0xffffffffu, 0, 0, 1, 1);
       }
     }
-    text_draw(it->title, x + 16.0f, y + 416.0f, 20, 700, RGB(248, 250, 252), 0, cw - 32.0f, ALIGN_LEFT);
-    text_draw(it->category, x + 16.0f, y + 448.0f, 15, 500, RGBA(148, 163, 184, 220), 0, cw - 32.0f, ALIGN_LEFT);
+    if (it->isVod || it->isSeries) {
+      text_draw_wrapped(it->title, x + 16.0f, y + 414.0f, cw - 32.0f, 2, 24, 700, RGB(255, 255, 255), 0, ALIGN_LEFT, 30.0f);
+    } else {
+      text_draw(it->title, x + 16.0f, y + 416.0f, 22, 700, RGB(255, 255, 255), 0, cw - 32.0f, ALIGN_LEFT);
+      text_draw(it->category, x + 16.0f, y + 448.0f, 16, 500, RGBA(148, 163, 184, 230), 0, cw - 32.0f, ALIGN_LEFT);
+    }
     if (foc) {
-      gfx_ring_out(x, y, cw, ch, 18.0f, 3.5f, ACC);
+      gfx_ring_out(x, y, cw, ch, 18.0f, 4.0f, ACC);
       gfx_scale_pop();
+    } else {
+      gfx_ring(x, y, cw, ch, 18.0f, 1.5f, RGBA(148, 163, 184, 55));
     }
   }
 }

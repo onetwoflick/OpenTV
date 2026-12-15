@@ -186,14 +186,34 @@ static void search_text(const char *utf8) {
   search_typed(utf8);
 }
 
+static void strip_card_year(const char *raw, char *out, size_t cap) {
+  snprintf(out, cap, "%s", raw ? raw : "");
+  size_t n = strlen(out);
+  while (n > 0 && out[n - 1] == ' ') out[--n] = 0;
+  if (n >= 7 && out[n - 1] == ')' && out[n - 6] == '(' &&
+      isdigit((unsigned char)out[n - 5]) && isdigit((unsigned char)out[n - 4]) &&
+      isdigit((unsigned char)out[n - 3]) && isdigit((unsigned char)out[n - 2])) {
+    n -= 6;
+    while (n > 0 && (out[n - 1] == ' ' || out[n - 1] == '-')) out[--n] = 0;
+    return;
+  }
+  if (n >= 6 &&
+      isdigit((unsigned char)out[n - 4]) && isdigit((unsigned char)out[n - 3]) &&
+      isdigit((unsigned char)out[n - 2]) && isdigit((unsigned char)out[n - 1]) &&
+      (out[n - 5] == ' ' || out[n - 5] == '-')) {
+    n -= 4;
+    while (n > 0 && (out[n - 1] == ' ' || out[n - 1] == '-' || out[n - 1] == '|')) out[--n] = 0;
+  }
+}
+
 static void ensure_visible(void) {
   int row = focusIdx / 4;
-  float ch = 488.0f;
-  float rowH = 520.0f;
+  float ch = 576.0f;
+  float rowH = 616.0f;
   float base = hasActor ? 376.0f : 220.0f;
   float y = base + row * rowH;
-  if (y + ch - targetScrollY > SB_H - 36.0f) {
-    targetScrollY = y + ch - (SB_H - 36.0f);
+  if (y + ch - targetScrollY > SB_H - 56.0f) {
+    targetScrollY = y + ch - (SB_H - 56.0f);
   } else if (y - targetScrollY < 220.0f) {
     targetScrollY = y - 220.0f;
   }
@@ -326,8 +346,8 @@ static void search_draw(void) {
   if (nresults == 0 && strlen(query) >= 2) {
     text_draw("Searching catalog...", SB_W * 0.5f, resY + 80.0f, 22, 500, RGBA(148, 163, 184, 220), 0, 1200.0f, ALIGN_CENTER);
   } else {
-    /* 4-Column Portrait Results Grid */
-    float cw = 330.0f, ch = 488.0f, rowH = 520.0f, gap = 56.0f, x0 = 216.0f;
+    /* 4-Column Borderless Stremio-style Results Grid */
+    float cw = 340.0f, ch = 576.0f, rowH = 616.0f, gap = 52.0f, x0 = 204.0f;
     for (int i = 0; i < nresults; i++) {
       int row = i / 4;
       int col = i % 4;
@@ -337,33 +357,27 @@ static void search_draw(void) {
 
       const OtvItem *it = results[i];
       int foc = (!inInput && !topNav.active && focusIdx == i);
-      if (foc) gfx_scale_push(1.04f, 1.04f, x + cw * 0.5f, y + ch * 0.5f);
-      gfx_rrect(x, y, cw, ch, 18.0f, RGB(22, 29, 46));
-      gfx_rrect(x + 10.0f, y + 10.0f, cw - 20.0f, 382.0f, 12.0f, RGB(12, 16, 26));
+      float imgH = 490.0f;
+      if (foc) gfx_scale_push(1.05f, 1.05f, x + cw * 0.5f, y + imgH * 0.5f);
+      gfx_rrect(x, y, cw, imgH, 16.0f, RGB(20, 26, 40));
       if (it->logo[0]) {
         float asp = 0.0f;
-        GLuint tex = img_get(it->logo, 320, 460, &asp);
+        GLuint tex = img_get(it->logo, 340, 490, &asp);
         if (tex) {
-          float bw = cw - 20.0f, bh = 374.0f, dw = bw, dh = bh;
+          float dw = cw, dh = imgH;
           if (asp > 0.01f) {
-            if (bw / bh > asp) { dh = bh; dw = bh * asp; }
-            else { dw = bw; dh = bw / asp; }
+            if (cw / imgH > asp) { dh = imgH; dw = imgH * asp; }
+            else { dw = cw; dh = cw / asp; }
           }
-          gfx_image(tex, x + 10.0f + (bw - dw) * 0.5f, y + 14.0f + (bh - dh) * 0.5f, dw, dh, 10.0f, 0xffffffffu, 0, 0, 1, 1);
+          gfx_image(tex, x + (cw - dw) * 0.5f, y + (imgH - dh) * 0.5f, dw, dh, 16.0f, 0xffffffffu, 0, 0, 1, 1);
         }
       }
-      if (it->isVod || it->isSeries) {
-        text_draw_wrapped(it->title, x + 16.0f, y + 402.0f, cw - 32.0f, 2, 28, 700, RGB(255, 255, 255), 0, ALIGN_LEFT, 33.0f);
-      } else {
-        text_draw(it->title, x + 16.0f, y + 406.0f, 22, 700, RGB(255, 255, 255), 0, cw - 32.0f, ALIGN_LEFT);
-        text_draw(it->category, x + 16.0f, y + 440.0f, 16, 500, RGBA(148, 163, 184, 230), 0, cw - 32.0f, ALIGN_LEFT);
-      }
-      if (foc) {
-        gfx_ring_out(x, y, cw, ch, 18.0f, 4.0f, ACC);
-        gfx_scale_pop();
-      } else {
-        gfx_ring(x, y, cw, ch, 18.0f, 1.5f, RGBA(148, 163, 184, 55));
-      }
+      if (foc) gfx_ring_out(x, y, cw, imgH, 16.0f, 4.0f, ACC);
+      char disp[256];
+      strip_card_year(it->title, disp, sizeof disp);
+      text_draw_wrapped(disp, x + cw * 0.5f, y + imgH + 16.0f, cw - 8.0f, 2, 30, 700,
+                        foc ? RGB(255, 255, 255) : RGB(226, 232, 240), 0, ALIGN_CENTER, 35.0f);
+      if (foc) gfx_scale_pop();
     }
   }
 

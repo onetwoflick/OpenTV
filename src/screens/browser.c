@@ -9,9 +9,11 @@
 #include "ui/img.h"
 #include "ui/text.h"
 #include "ui/sound.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define MAX_PILLS 40
 #define MAX_POOL 4096
@@ -182,15 +184,60 @@ void browser_open(const BrowseParams *p) {
   app_go(SCR_LIVE, p, 0);
 }
 
+static void format_pill_label(const char *raw, char *out, size_t cap) {
+  const char *s = raw ? raw : "";
+  static const char *const PRE[] = {
+    "Malayalam ", "Hindi ", "Tamil ", "Arabic ", "English ", "Spanish ",
+    "VOD | IN | ", "VOD | ", "AS | IN | ", "AM | USA | ", NULL
+  };
+  for (int i = 0; PRE[i]; i++) {
+    size_t pl = strlen(PRE[i]);
+    if (strncasecmp(s, PRE[i], pl) == 0) { s += pl; break; }
+  }
+  while (*s == ' ' || *s == '-' || *s == '|') s++;
+  snprintf(out, cap, "%s", *s ? s : raw);
+  /* Title-case ALL-CAPS words for readability */
+  int newWord = 1;
+  for (char *p = out; *p; p++) {
+    unsigned char c = (unsigned char)*p;
+    if (isalpha(c)) {
+      *p = (char)(newWord ? toupper(c) : tolower(c));
+      newWord = 0;
+    } else {
+      newWord = (c == ' ' || c == '/' || c == '-' || c == '&');
+    }
+  }
+}
+
+static void strip_card_year(const char *raw, char *out, size_t cap) {
+  snprintf(out, cap, "%s", raw ? raw : "");
+  size_t n = strlen(out);
+  while (n > 0 && out[n - 1] == ' ') out[--n] = 0;
+  if (n >= 7 && out[n - 1] == ')' && out[n - 6] == '(' &&
+      isdigit((unsigned char)out[n - 5]) && isdigit((unsigned char)out[n - 4]) &&
+      isdigit((unsigned char)out[n - 3]) && isdigit((unsigned char)out[n - 2])) {
+    n -= 6;
+    while (n > 0 && (out[n - 1] == ' ' || out[n - 1] == '-')) out[--n] = 0;
+    return;
+  }
+  if (n >= 6 &&
+      isdigit((unsigned char)out[n - 4]) && isdigit((unsigned char)out[n - 3]) &&
+      isdigit((unsigned char)out[n - 2]) && isdigit((unsigned char)out[n - 1]) &&
+      (out[n - 5] == ' ' || out[n - 5] == '-')) {
+    n -= 4;
+    while (n > 0 && (out[n - 1] == ' ' || out[n - 1] == '-' || out[n - 1] == '|')) out[--n] = 0;
+  }
+}
+
 static void ensure_visible(int isPoster) {
   int row = focusIdx / 4;
-  float ch = isPoster ? 532.0f : 252.0f;
-  float rowH = isPoster ? 564.0f : 284.0f;
-  float y = 264.0f + row * rowH;
-  if (y + ch - targetScrollY > SB_H - 36.0f) {
-    targetScrollY = y + ch - (SB_H - 36.0f);
-  } else if (y - targetScrollY < 264.0f) {
-    targetScrollY = y - 264.0f;
+  float ch = isPoster ? 576.0f : 252.0f;
+  float rowH = isPoster ? 616.0f : 284.0f;
+  float y = 268.0f + row * rowH;
+  if (y + ch - targetScrollY > SB_H - 56.0f) {
+    targetScrollY = y + ch - (SB_H - 56.0f);
+  } else if (y - targetScrollY < 268.0f) {
+    targetScrollY = y - 268.0f;
   }
   if (targetScrollY < 0.0f) targetScrollY = 0.0f;
 }
@@ -306,28 +353,32 @@ static void browser_draw(void) {
   else snprintf(cntStr, sizeof cntStr, "%d items", nfiltered);
   text_draw(cntStr, SB_W - 72.0f, 138.0f, 22, 600, ACC, 0, 0, ALIGN_RIGHT);
 
-  /* Sub-category pills */
+  /* Sub-category pills (clean, prefix-free, easy to read) */
   if (npills > 0) {
     float px = 72.0f;
-    float py = 188.0f;
+    float py = 186.0f;
     for (int i = 0; i < npills; i++) {
-      float tw = text_width(pills[i], 19, 600, 0);
-      float pw = tw + 36.0f;
+      char lbl[128];
+      if (i == 0) snprintf(lbl, sizeof lbl, "%s", pills[i]);
+      else format_pill_label(pills[i], lbl, sizeof lbl);
+      float tw = text_width(lbl, 22, 700, 0);
+      float pw = tw + 42.0f;
       if (px + pw > SB_W - 72.0f) break;
       int isAct = (i == activePill);
       int isFoc = (inPills && !topNav.active && focusPill == i);
       if (isFoc) {
-        gfx_rrect(px, py, pw, 44.0f, 22.0f, ACC);
-        text_draw(pills[i], px + pw * 0.5f, py + 11.0f, 19, 700, RGB(10, 14, 24), 0, 0, ALIGN_CENTER);
+        gfx_rrect(px, py, pw, 48.0f, 24.0f, ACC);
+        text_draw(lbl, px + pw * 0.5f, py + 11.0f, 22, 700, RGB(10, 14, 24), 0, 0, ALIGN_CENTER);
       } else if (isAct) {
-        gfx_rrect(px, py, pw, 44.0f, 22.0f, RGBA(56, 189, 248, 60));
-        gfx_ring(px, py, pw, 44.0f, 22.0f, 1.5f, ACC);
-        text_draw(pills[i], px + pw * 0.5f, py + 11.0f, 19, 700, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
+        gfx_rrect(px, py, pw, 48.0f, 24.0f, RGBA(56, 189, 248, 72));
+        gfx_ring(px, py, pw, 48.0f, 24.0f, 2.0f, ACC);
+        text_draw(lbl, px + pw * 0.5f, py + 11.0f, 22, 700, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
       } else {
-        gfx_rrect(px, py, pw, 44.0f, 22.0f, RGBA(255, 255, 255, 18));
-        text_draw(pills[i], px + pw * 0.5f, py + 11.0f, 19, 500, RGBA(203, 213, 225, 220), 0, 0, ALIGN_CENTER);
+        gfx_rrect(px, py, pw, 48.0f, 24.0f, RGB(28, 37, 56));
+        gfx_ring(px, py, pw, 48.0f, 24.0f, 1.0f, RGBA(148, 163, 184, 55));
+        text_draw(lbl, px + pw * 0.5f, py + 11.0f, 22, 600, RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
       }
-      px += pw + 12.0f;
+      px += pw + 14.0f;
     }
   }
 
@@ -344,13 +395,13 @@ static void browser_draw(void) {
     return;
   }
 
-  /* 4-Column Grid (portrait 2:3 cards for posters, 16:9 cards for Live TV) */
-  float cw = isPoster ? 330.0f : 415.0f;
-  float ch = isPoster ? 532.0f : 252.0f;
-  float rowH = isPoster ? 564.0f : 284.0f;
-  float gap = isPoster ? 56.0f : 36.0f;
-  float x0 = isPoster ? 216.0f : 72.0f;
-  float y0 = 264.0f;
+  /* 4-Column Grid (borderless 2:3 Stremio-style posters for VOD/Series, 16:9 cards for Live TV) */
+  float cw = isPoster ? 340.0f : 415.0f;
+  float ch = isPoster ? 576.0f : 252.0f;
+  float rowH = isPoster ? 616.0f : 284.0f;
+  float gap = isPoster ? 52.0f : 36.0f;
+  float x0 = isPoster ? 204.0f : 72.0f;
+  float y0 = 268.0f;
 
   int firstRow = (int)(scrollY / rowH) - 1;
   if (firstRow < 0) firstRow = 0;
@@ -366,47 +417,61 @@ static void browser_draw(void) {
 
       const OtvItem *it = &curList.items[filtered[idx]];
       int focused = (!inPills && !topNav.active && focusIdx == idx);
-      if (focused) gfx_scale_push(1.04f, 1.04f, x + cw * 0.5f, y + ch * 0.5f);
+      if (focused) gfx_scale_push(1.05f, 1.05f, x + cw * 0.5f, y + (isPoster ? 245.0f : ch * 0.5f));
 
-      /* Card base (vibrant elevated slate surface) */
-      gfx_rrect(x, y, cw, ch, 18.0f, RGB(22, 29, 46));
-
-      /* Poster / Logo area (portrait 2:3 for VOD/Series, landscape for Live TV) */
-      float imgH = isPoster ? 424.0f : 155.0f;
-      gfx_rrect(x + 10.0f, y + 10.0f, cw - 20.0f, imgH, 12.0f, RGB(12, 16, 26));
-      if (it->logo[0]) {
-        float asp = 0.0f;
-        GLuint tex = img_get(it->logo, isPoster ? 320 : 260, isPoster ? 460 : 160, &asp);
-        if (tex) {
-          float bw = cw - 20.0f;
-          float bh = imgH - 8.0f;
-          float dw = bw, dh = bh;
-          if (asp > 0.01f) {
-            if (bw / bh > asp) { dh = bh; dw = bh * asp; }
-            else { dw = bw; dh = bw / asp; }
-          }
-          float dx = x + 10.0f + (bw - dw) * 0.5f;
-          float dy = y + 14.0f + (bh - dh) * 0.5f;
-          gfx_image(tex, dx, dy, dw, dh, 10.0f, 0xffffffffu, 0, 0, 1, 1);
-        }
-      }
-
-      /* Text area */
       if (isPoster) {
-        text_draw_wrapped(it->title, x + 16.0f, y + imgH + 16.0f, cw - 32.0f, 2, 29, 700, RGB(255, 255, 255), 0, ALIGN_LEFT, 34.0f);
+        /* Borderless Stremio-style poster */
+        float imgH = 490.0f;
+        gfx_rrect(x, y, cw, imgH, 16.0f, RGB(20, 26, 40));
+        if (it->logo[0]) {
+          float asp = 0.0f;
+          GLuint tex = img_get(it->logo, 340, 490, &asp);
+          if (tex) {
+            float dw = cw, dh = imgH;
+            if (asp > 0.01f) {
+              if (cw / imgH > asp) { dh = imgH; dw = imgH * asp; }
+              else { dw = cw; dh = cw / asp; }
+            }
+            float dx = x + (cw - dw) * 0.5f;
+            float dy = y + (imgH - dh) * 0.5f;
+            gfx_image(tex, dx, dy, dw, dh, 16.0f, 0xffffffffu, 0, 0, 1, 1);
+          }
+        }
+        if (focused) {
+          gfx_ring_out(x, y, cw, imgH, 16.0f, 4.0f, ACC);
+        }
+        char disp[256];
+        strip_card_year(it->title, disp, sizeof disp);
+        text_draw_wrapped(disp, x + cw * 0.5f, y + imgH + 16.0f, cw - 8.0f, 2, 30, 700,
+                          focused ? RGB(255, 255, 255) : RGB(226, 232, 240), 0, ALIGN_CENTER, 35.0f);
+        if (focused) gfx_scale_pop();
       } else {
+        gfx_rrect(x, y, cw, ch, 18.0f, RGB(22, 29, 46));
+        float imgH = 155.0f;
+        gfx_rrect(x + 10.0f, y + 10.0f, cw - 20.0f, imgH, 12.0f, RGB(12, 16, 26));
+        if (it->logo[0]) {
+          float asp = 0.0f;
+          GLuint tex = img_get(it->logo, 260, 160, &asp);
+          if (tex) {
+            float bw = cw - 20.0f, bh = imgH - 8.0f, dw = bw, dh = bh;
+            if (asp > 0.01f) {
+              if (bw / bh > asp) { dh = bh; dw = bh * asp; }
+              else { dw = bw; dh = bw / asp; }
+            }
+            gfx_image(tex, x + 10.0f + (bw - dw) * 0.5f, y + 14.0f + (bh - dh) * 0.5f, dw, dh, 10.0f, 0xffffffffu, 0, 0, 1, 1);
+          }
+        }
         float ty = y + imgH + 22.0f;
         text_draw(it->title, x + 18.0f, ty, 23, 700, RGB(255, 255, 255), 0, cw - 36.0f, ALIGN_LEFT);
         if (it->category[0]) {
           text_draw(it->category, x + 18.0f, ty + 34.0f, 16, 500, RGBA(148, 163, 184, 230), 0, cw - 36.0f, ALIGN_LEFT);
         }
-      }
-
-      if (focused) {
-        gfx_ring_out(x, y, cw, ch, 18.0f, 4.0f, ACC);
-        gfx_scale_pop();
-      } else {
-        gfx_ring(x, y, cw, ch, 18.0f, 1.5f, RGBA(148, 163, 184, 55));
+        if (focused) {
+          gfx_ring_out(x, y, cw, ch, 18.0f, 4.0f, ACC);
+          gfx_scale_pop();
+        } else {
+          gfx_ring(x, y, cw, ch, 18.0f, 1.5f, RGBA(148, 163, 184, 55));
+        }
       }
     }
   }

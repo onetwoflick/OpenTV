@@ -122,7 +122,11 @@ public final class VideoPlane {
         int bufBytes = bufMb * 1024 * 1024;
         MainActivity.log("[video] player buffer " + bufMb + " MB (" + memMb + " MB of RAM, " + freeMb + " MB free, Java heap " + heapMb + " MB)");
         DefaultLoadControl lc = new DefaultLoadControl.Builder()
-            .setBufferDurationsMs(bufMb <= 12 ? 8000 : 15000, bufMb <= 12 ? 20000 : 50000, 1500, 3000).setTargetBufferBytes(bufBytes).setPrioritizeTimeOverSizeThresholds(false).build();
+            .setBufferDurationsMs(live ? 2500 : 30000, live ? 15000 : 120000, live ? 1000 : 1500, live ? 2000 : 5000)
+            .setBackBuffer(15000, true)
+            .setTargetBufferBytes(bufBytes)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .build();
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
             .setUserAgent("OpenTV/3.0 (Android TV)").setConnectTimeoutMs(20000).setReadTimeoutMs(30000);
         DefaultExtractorsFactory ex = new DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true);

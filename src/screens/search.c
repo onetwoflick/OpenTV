@@ -18,13 +18,14 @@
 #include <string.h>
 
 #define MAX_RESULTS 120
-#define MAX_POOL_PTRS 4096
+#define MAX_POOL_PTRS 8192
 
 static char query[128];
 static int inInput = 1;
 
 static const OtvItem *poolPtrs[MAX_POOL_PTRS];
 static const OtvItem *results[MAX_RESULTS];
+static int scores[MAX_RESULTS];
 static int nresults = 0;
 static int focusIdx = 0;
 static float scrollY = 0.0f;
@@ -36,6 +37,8 @@ static int actorMatched = 0;
 static double nextActorSearchAt = 0;
 static unsigned searchGen = 0;
 static int phoneSeq = 0;
+
+static void strip_card_year(const char *raw, char *out, size_t cap);
 
 static int ci_contains(const char *hay, const char *ndl) {
   if (!hay || !ndl || !*ndl) return 0;
@@ -66,12 +69,34 @@ static void pop_utf8(char *buf) {
   }
 }
 
-static void add_result_unique(const OtvItem *it) {
-  if (!it || nresults >= MAX_RESULTS) return;
+static void add_result_scored(const OtvItem *it, int sc) {
+  if (!it) return;
   for (int i = 0; i < nresults; i++) {
-    if (results[i] == it) return;
+    if (results[i] == it) {
+      if (sc > scores[i]) scores[i] = sc;
+      return;
+    }
   }
-  results[nresults++] = it;
+  if (nresults < MAX_RESULTS) {
+    results[nresults] = it;
+    scores[nresults] = sc;
+    nresults++;
+  }
+}
+
+static void sort_results(void) {
+  for (int i = 1; i < nresults; i++) {
+    const OtvItem *it = results[i];
+    int sc = scores[i];
+    int j = i - 1;
+    while (j >= 0 && scores[j] < sc) {
+      results[j + 1] = results[j];
+      scores[j + 1] = scores[j];
+      j--;
+    }
+    results[j + 1] = it;
+    scores[j + 1] = sc;
+  }
 }
 
 static void on_actor_credits(const cJSON *credits, void *ud) {
@@ -106,11 +131,12 @@ static void on_actor_credits(const cJSON *credits, void *ud) {
     for (int i = 0; i < total; i++) {
       if (!poolPtrs[i]->isVod && !poolPtrs[i]->isSeries) continue;
       if ((n1[0] && !strcmp(normPool[i], n1)) || (n2[0] && !strcmp(normPool[i], n2))) {
-        add_result_unique(poolPtrs[i]);
+        add_result_scored(poolPtrs[i], 100);
         matched++;
       }
     }
   }
+  sort_results();
   actorMatched = matched;
   free(normPool);
 }
@@ -141,12 +167,21 @@ static void run_search_now(void) {
   }
 
   int total = browser_search_pool(poolPtrs, MAX_POOL_PTRS);
-  for (int i = 0; i < total && nresults < MAX_RESULTS; i++) {
+  char nq[128];
+  norm_cmp(query, nq, sizeof nq);
+  for (int i = 0; i < total; i++) {
     const OtvItem *it = poolPtrs[i];
-    if (ci_contains(it->title, query) || ci_contains(it->rawTitle, query) || ci_contains(it->category, query)) {
-      add_result_unique(it);
-    }
+    char clean[256], nt[128];
+    strip_card_year(it->title, clean, sizeof clean);
+    norm_cmp(clean, nt, sizeof nt);
+    int sc = 0;
+    if (nq[0] && !strcmp(nt, nq)) sc = 1000;
+    else if (nq[0] && strncmp(nt, nq, strlen(nq)) == 0) sc = 500;
+    else if (ci_contains(clean, query) || ci_contains(it->rawTitle, query)) sc = 200;
+    else if (ci_contains(it->category, query)) sc = 40;
+    if (sc > 0) add_result_scored(it, sc);
   }
+  sort_results();
 
   nextActorSearchAt = app_now() + 0.35;
 }
@@ -163,18 +198,27 @@ void search_typed(const char *u) {
 
 static void search_enter(const void *params) {
   browser_preload_search_pool();
+  phoneSeq = httpd_typed(0, NULL, 0);
   if (params && *(const char *)params) {
     snprintf(query, sizeof query, "%s", (const char *)params);
     inInput = 0;
     SDL_StopTextInput();
-  } else {
-    query[0] = 0;
-    inInput = 1;
-    SDL_StartTextInput();
+    hasActor = 0;
+    actorMatched = 0;
+    run_search_now();
+    return;
   }
+  /* Search memory: returning from Detail (Back) preserves query, results, focus, and scroll */
+  if (query[0] && nresults > 0) {
+    inInput = 0;
+    SDL_StopTextInput();
+    return;
+  }
+  query[0] = 0;
+  inInput = 1;
+  SDL_StartTextInput();
   hasActor = 0;
   actorMatched = 0;
-  phoneSeq = httpd_typed(0, NULL, 0);
   run_search_now();
 }
 
@@ -197,12 +241,11 @@ static void strip_card_year(const char *raw, char *out, size_t cap) {
     while (n > 0 && (out[n - 1] == ' ' || out[n - 1] == '-')) out[--n] = 0;
     return;
   }
-  if (n >= 6 &&
+  if (n >= 7 &&
+      out[n - 7] == ' ' && out[n - 6] == '-' && out[n - 5] == ' ' &&
       isdigit((unsigned char)out[n - 4]) && isdigit((unsigned char)out[n - 3]) &&
-      isdigit((unsigned char)out[n - 2]) && isdigit((unsigned char)out[n - 1]) &&
-      (out[n - 5] == ' ' || out[n - 5] == '-')) {
-    n -= 4;
-    while (n > 0 && (out[n - 1] == ' ' || out[n - 1] == '-' || out[n - 1] == '|')) out[--n] = 0;
+      isdigit((unsigned char)out[n - 2]) && isdigit((unsigned char)out[n - 1])) {
+    out[n - 7] = 0;
   }
 }
 

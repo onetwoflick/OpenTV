@@ -201,6 +201,21 @@ void xtream_clean_title(const char *raw, char *out, size_t cap) {
   snprintf(out, cap, "%s", s);
 }
 
+static int is_foreign_vod_cat(const char *name) {
+  static const char *const FOR[] = {
+    "FR -", "FR |", "IT -", "IT |", "DE -", "DE |", "ES -", "ES |",
+    "PT -", "PT |", "NL -", "NL |", "PL -", "PL |", "RO -", "RO |",
+    "TR -", "TR |", "RU -", "RU |", "AR -", "AR |",
+    "[FR]", "[IT]", "[DE]", "[ES]", "[PT]", "[NL]", "[PL]", "[TR]",
+    "FRENCH", "ITALIAN", "GERMAN", "SPANISH", "PORTUGUESE", "ARABIC",
+    "TURKISH", "POLISH", "DUTCH", "RUSSIAN", "ADULT", "XXX", NULL
+  };
+  for (int i = 0; FOR[i]; i++) {
+    if (strstr(name, FOR[i])) return 1;
+  }
+  return 0;
+}
+
 /* ---- Category Matching ---- */
 static int match_category(const char *catName, const char *section, int isVod) {
   if (!catName || !*catName) return 0;
@@ -217,6 +232,7 @@ static int match_category(const char *catName, const char *section, int isVod) {
 
   if (isVod) {
     if (!strcmp(section, "vod-south-indian")) return strstr(name, "SOUTH INDIAN") != NULL;
+    if (is_foreign_vod_cat(name)) return 0;
     if (!strcmp(section, "vod-latest")) return strstr(name, "LATEST MOVIES") != NULL || (strstr(name, "LATEST") && strstr(name, "MOVIES"));
     if (!strcmp(section, "vod-4k")) return (strstr(name, "MOVIES 4K") || (strstr(name, "4K") && strstr(name, "MOVIES"))) && !strstr(name, "NETFLIX");
     if (!strcmp(section, "vod-netflix-4k")) return strstr(name, "NETFLIX") && strstr(name, "4K");
@@ -509,8 +525,8 @@ static void on_categories(int st, const unsigned char *body, size_t len, void *u
     int match = 0;
     if (ctx->kind == 2) {
       char u[256]; upper_str(cn, u, sizeof u);
-      if (strstr(u, "FR - ") || strstr(u, "ARABIC") || strstr(u, "ADULT")) match = 0;
-      else if (!strcmp(ctx->section, "indian")) match = strstr(u, "INDIAN") != NULL;
+      if (!strcmp(ctx->section, "indian")) match = strstr(u, "INDIAN") != NULL;
+      else if (is_foreign_vod_cat(u)) match = 0;
       else if (!strcmp(ctx->section, "netflix")) match = strstr(u, "NETFLIX") != NULL;
       else if (!strcmp(ctx->section, "latest")) match = strstr(u, "NEW RELEASES") || strstr(u, "LATEST") || strstr(u, "TV SHOWS");
       else if (!strcmp(ctx->section, "doc")) match = strstr(u, "DOCUMENTARY") != NULL;

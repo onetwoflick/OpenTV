@@ -214,7 +214,7 @@ static void perform(Req *r) {
   thread_handle_done(c, keep); if (hs) f_slist_free_all(hs); if (pin) f_slist_free_all(pin);
 }
 static void parse_body(Req *r) {
-  if (r->body && r->len > 1 && r->len < 16u * 1024 * 1024 && r->status >= 200 && r->status < 300) { const unsigned char *b = r->body; if (b[0] == 0xef && b[1] == 0xbb && b[2] == 0xbf) b += 3; /* (a UTF-8 byte-order mark, as some scrapers send: the browser drops it) */ while (*b == ' ' || *b == '\n' || *b == '\r' || *b == '\t') b++; if (*b == '{' || *b == '[') r->json = cJSON_ParseWithLength((const char *)r->body, r->len); }
+  if (r->body && r->len > 1 && r->len < 64u * 1024 * 1024 && r->status >= 200 && r->status < 300) { const unsigned char *b = r->body; if (b[0] == 0xef && b[1] == 0xbb && b[2] == 0xbf) b += 3; /* (a UTF-8 byte-order mark, as some scrapers send: the browser drops it) */ while (*b == ' ' || *b == '\n' || *b == '\r' || *b == '\t') b++; if (*b == '{' || *b == '[') r->json = cJSON_ParseWithLength((const char *)r->body, r->len); }
 }
 /* disk copies get a thread of their own: behind six stream addons (45 s each) a cached title page would wait as long */
 static void *file_worker(void *arg) { plat_thread_background(5);

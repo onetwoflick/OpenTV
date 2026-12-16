@@ -711,120 +711,244 @@ void xtream_fetch_series_info(long seriesId, XtreamSeriesInfoCb cb, void *ud) {
   net_get_timeout(api, 12000, on_series_info, r);
 }
 
-/* ---- Global Search Index (all VOD, Series & Live TV) ---- */
-typedef struct {
-  OtvConfig cfg;
-  OtvSearchItem *items;
-  int count;
-  int cap;
-  int pending;
-  XtreamSearchIndexCb cb;
-  void *ud;
-} GlobalSearchCtx;
+/* ---- Normalized Match Title (strips prefixes, years, quality/lang tags, punctuation) ---- */
+static void strip_trailing_year_tag(char *s) {
+  for (int pass = 0; pass < 4; pass++) {
+    trim_inplace(s);
+    size_t n = strlen(s);
+    if (n <= 4) break;
+    /* (...) or [...] at end */
+    if (s[n - 1] == ')' || s[n - 1] == ']') {
+      char open = (s[n - 1] == ')') ? '(' : '[';
+      char *p = strrchr(s, open);
+      if (p && p > s) { *p = 0; trim_inplace(s); continue; }
+    }
+    /* "- 2024" or " 2024" at end (only if something non-empty remains before it) */
+    if (n >= 6 && (s[n - 5] == ' ' || s[n - 5] == '-' || s[n - 5] == '_') &&
+        isdigit((unsigned char)s[n - 4]) && isdigit((unsigned char)s[n - 3]) &&
+        isdigit((unsigned char)s[n - 2]) && isdigit((unsigned char)s[n - 1])) {
+      int yr = atoi(s + n - 4);
+      if (yr >= 1920 && yr <= 2035) {
+        size_t cut = n - 4;
+        while (cut > 0 && (s[cut - 1] == ' ' || s[cut - 1] == '-' || s[cut - 1] == '_')) cut--;
+        if (cut > 0) { s[cut] = 0; trim_inplace(s); continue; }
+      }
+    }
+    /* Trailing quality / language tokens */
+    static const char *const SUFFIXES[] = {
+      "DUAL AUDIO", "MULTI AUDIO", "MALAYALAM", "ENGLISH", "TAMIL", "TELUGU",
+      "KANNADA", "HINDI", "DUBBED", "UNCUT", "4K", "UHD", "FHD", "HD",
+      "HEVC", "HDR10", "HDR", "10BIT", "DV", "ATMOS", "ESUB", "SUB", NULL
+    };
+    int matched = 0;
+    for (int i = 0; SUFFIXES[i]; i++) {
+      size_t sl = strlen(SUFFIXES[i]);
+      if (n > sl + 1 && strcasecmp(s + n - sl, SUFFIXES[i]) == 0 &&
+          (s[n - sl - 1] == ' ' || s[n - sl - 1] == '-' || s[n - sl - 1] == '|' || s[n - sl - 1] == '.')) {
+        size_t cut = n - sl;
+        while (cut > 0 && (s[cut - 1] == ' ' || s[cut - 1] == '-' || s[cut - 1] == '|' || s[cut - 1] == '.')) cut--;
+        if (cut > 0) { s[cut] = 0; trim_inplace(s); matched = 1; break; }
+      }
+    }
+    if (!matched) break;
+  }
+}
 
-static void norm_search_str(const char *src, char *out, size_t cap) {
+void xtream_norm_match_title(const char *raw, char *out, size_t cap) {
+  if (!out || cap == 0) return;
+  out[0] = 0;
+  if (!raw || !*raw) return;
+  char clean[512];
+  xtream_clean_title(raw, clean, sizeof clean);
+  if (!clean[0]) snprintf(clean, sizeof clean, "%s", raw);
+  strip_trailing_year_tag(clean);
   size_t j = 0;
-  for (size_t i = 0; src && src[i] && j + 1 < cap; i++) {
-    unsigned char c = (unsigned char)src[i];
+  for (size_t i = 0; clean[i] && j + 1 < cap; i++) {
+    unsigned char c = (unsigned char)clean[i];
     if (isalnum(c)) out[j++] = (char)tolower(c);
   }
   out[j] = 0;
 }
 
+/* ---- Per-Tab Search Index (Live TV / Movies / TV Series) ---- */
 typedef struct {
-  GlobalSearchCtx *ctx;
-  int kind; /* 0=live, 1=vod, 2=series */
-} GlobalPartReq;
+  char id[32];
+  char name[64];
+  unsigned char keep;
+} TabCatInfo;
 
-static void on_global_part(int st, const unsigned char *body, size_t len, void *ud) {
-  (void)len;
-  GlobalPartReq *pr = ud;
-  GlobalSearchCtx *ctx = pr->ctx;
-  int kind = pr->kind;
-  free(pr);
+typedef struct {
+  OtvConfig cfg;
+  int kind; /* 0=live, 1=vod, 2=series */
+  TabCatInfo *cats;
+  int ncats;
+  XtreamSearchIndexCb cb;
+  void *ud;
+} TabSearchCtx;
+
+static int is_wanted_search_cat(const char *catName, int kind) {
+  if (!catName || !*catName) return 1;
+  char u[256];
+  upper_str(catName, u, sizeof u);
+  trim_inplace(u);
+  (void)kind;
+  /* Never filter out Indian / Malayalam / English / Sports / Major Streaming categories */
+  if (strstr(u, "MALAYALAM") || strstr(u, "SOUTH IND") || strstr(u, "| IN |") || strstr(u, "INDIA") ||
+      strstr(u, "HINDI") || strstr(u, "TAMIL") || strstr(u, "TELUGU") || strstr(u, "KANNADA") ||
+      strstr(u, "ENGLISH") || strstr(u, "USA") || strstr(u, "UK") || strstr(u, "NBA") ||
+      strstr(u, "SPORTS") || strstr(u, "NETFLIX") || strstr(u, "DISNEY") ||
+      strstr(u, "PRIME") || strstr(u, "HBO") || strstr(u, "APPLE") || strstr(u, "PARAMOUNT")) {
+    return !strstr(u, "ADULT") && !strstr(u, "XXX") && !is_foreign_vod_cat(u);
+  }
+  if (is_foreign_vod_cat(u)) return 0;
+  static const char *const EXTRA_FOR[] = {
+    "EU |", "EU -", "AF |", "AF -", "LA |", "LA -", "EX-YU", "EXYU", "BALKAN",
+    "SE |", "SE -", "NO |", "NO -", "DK |", "DK -", "FI |", "FI -",
+    "GR |", "GR -", "HU |", "HU -", "CZ |", "CZ -", "BG |", "BG -",
+    "AL |", "AL -", "PK |", "PK -", "BD |", "BD -", "BR |", "BR -",
+    "MX |", "MX -", "IR |", "IR -", "IL |", "IL -", "KR |", "JP |",
+    "SWEDISH", "NORWEGIAN", "DANISH", "FINNISH", "GREEK", "ALBANIAN",
+    "HUNGARIAN", "CZECH", "BULGARIAN", "UKRAINIAN", "PERSIAN", "FARSI",
+    "KURDISH", "HEBREW", "VIETNAM", "THAI", "PHILIPPINES", "FILIPINO",
+    "INDONESIA", "MALAYSIA", "BRAZIL", "LATIN", NULL
+  };
+  for (int i = 0; EXTRA_FOR[i]; i++) {
+    if (strstr(u, EXTRA_FOR[i])) return 0;
+  }
+  return 1;
+}
+
+static const TabCatInfo *find_tab_cat(const TabSearchCtx *ctx, const char *cid) {
+  if (!cid || !*cid) return NULL;
+  for (int i = 0; i < ctx->ncats; i++) {
+    if (strcmp(ctx->cats[i].id, cid) == 0) return &ctx->cats[i];
+  }
+  return NULL;
+}
+
+static void on_tab_streams(int st, const unsigned char *body, size_t len, void *ud) {
+  TabSearchCtx *ctx = ud;
+  OtvSearchItem *items = NULL;
+  int count = 0, cap = 0, rawCount = 0;
 
   if (st >= 200 && st < 300 && body) {
     cJSON *arr = net_json(body);
     const cJSON *el;
     cJSON_ArrayForEach(el, arr) {
-      if (ctx->count >= 30000) break;
+      rawCount++;
+      if (count >= 150000) break;
       const char *raw = js_str(el, "name", "");
       if (!*raw || xtream_is_dummy_header(raw) || xtream_is_gold_tv(raw)) continue;
 
-      if (ctx->count >= ctx->cap) {
-        int ncap = ctx->cap ? ctx->cap * 2 : 2048;
-        if (ncap > 30000) ncap = 30000;
-        OtvSearchItem *ni = realloc(ctx->items, (size_t)ncap * sizeof(OtvSearchItem));
+      const char *cid = js_str(el, "category_id", "");
+      const TabCatInfo *ci = find_tab_cat(ctx, cid);
+      if (ci && !ci->keep) continue;
+
+      if (count >= cap) {
+        int ncap = cap ? cap * 2 : 4096;
+        if (ncap > 150000) ncap = 150000;
+        OtvSearchItem *ni = realloc(items, (size_t)ncap * sizeof(OtvSearchItem));
         if (!ni) break;
-        ctx->items = ni;
-        ctx->cap = ncap;
+        items = ni;
+        cap = ncap;
       }
 
-      OtvSearchItem *it = &ctx->items[ctx->count++];
+      OtvSearchItem *it = &items[count++];
       memset(it, 0, sizeof *it);
       xtream_clean_title(raw, it->title, sizeof it->title);
       if (!it->title[0]) snprintf(it->title, sizeof it->title, "%s", raw);
-      norm_search_str(it->title, it->normTitle, sizeof it->normTitle);
+      xtream_norm_match_title(raw, it->normTitle, sizeof it->normTitle);
 
-      if (kind == 1) {
+      const char *catLabel = ci ? ci->name : (ctx->kind == 1 ? "Movie" : ctx->kind == 2 ? "TV Series" : "Live TV");
+      snprintf(it->category, sizeof it->category, "%s", catLabel);
+
+      if (ctx->kind == 1) {
         it->isVod = 1;
-        it->streamId = (long)js_int(el, "stream_id", 0);
+        it->streamId = (long)js_num(el, "stream_id", 0);
         const char *ext = js_str(el, "container_extension", "mp4");
+        if (!*ext) ext = "mp4";
         snprintf(it->streamUrl, sizeof it->streamUrl, "%s/movie/%s/%s/%ld.%s",
-                 ctx->cfg.serverUrl, ctx->cfg.username, ctx->cfg.password, it->streamId, *ext ? ext : "mp4");
+                 ctx->cfg.serverUrl, ctx->cfg.username, ctx->cfg.password, it->streamId, ext);
         snprintf(it->logo, sizeof it->logo, "%s", js_str(el, "stream_icon", ""));
-        snprintf(it->category, sizeof it->category, "Movie");
-      } else if (kind == 2) {
+      } else if (ctx->kind == 2) {
         it->isSeries = 1;
-        it->seriesId = (long)js_int(el, "series_id", 0);
+        it->seriesId = (long)js_num(el, "series_id", 0);
         snprintf(it->logo, sizeof it->logo, "%s", js_str(el, "cover", ""));
-        snprintf(it->category, sizeof it->category, "TV Series");
       } else {
-        it->streamId = (long)js_int(el, "stream_id", 0);
-        snprintf(it->streamUrl, sizeof it->streamUrl, "%s/live/%s/%s/%ld.ts",
+        it->streamId = (long)js_num(el, "stream_id", 0);
+        snprintf(it->streamUrl, sizeof it->streamUrl, "%s/live/%s/%s/%ld.m3u8",
                  ctx->cfg.serverUrl, ctx->cfg.username, ctx->cfg.password, it->streamId);
         snprintf(it->logo, sizeof it->logo, "%s", js_str(el, "stream_icon", ""));
-        snprintf(it->category, sizeof it->category, "Live TV");
       }
       snprintf(it->releaseDate, sizeof it->releaseDate, "%s", js_str(el, "releaseDate", ""));
     }
     net_json_free(arr);
   }
 
-  ctx->pending--;
-  if (ctx->pending <= 0) {
-    if (ctx->cb) ctx->cb(ctx->items, ctx->count, ctx->ud);
-    else free(ctx->items);
-    free(ctx);
-  }
+  fprintf(stderr, "[search] indexed kind=%d status=%d bytes=%zu raw=%d kept=%d cats=%d\n",
+          ctx->kind, st, len, rawCount, count, ctx->ncats);
+
+  if (ctx->cb) ctx->cb(items, count, ctx->ud);
+  else free(items);
+  free(ctx->cats);
+  free(ctx);
 }
 
-void xtream_fetch_all_search(XtreamSearchIndexCb cb, void *ud) {
+static void on_tab_cats(int st, const unsigned char *body, size_t len, void *ud) {
+  (void)len;
+  TabSearchCtx *ctx = ud;
+  if (st >= 200 && st < 300 && body) {
+    cJSON *cats = net_json(body);
+    int n = cJSON_IsArray(cats) ? cJSON_GetArraySize(cats) : 0;
+    if (n > 0) {
+      ctx->cats = calloc((size_t)n, sizeof(TabCatInfo));
+      const cJSON *c;
+      cJSON_ArrayForEach(c, cats) {
+        if (!ctx->cats || ctx->ncats >= n) break;
+        const char *cid = js_str(c, "category_id", "");
+        const char *cn = js_str(c, "category_name", "");
+        if (!*cid) continue;
+        TabCatInfo *ci = &ctx->cats[ctx->ncats++];
+        snprintf(ci->id, sizeof ci->id, "%s", cid);
+        snprintf(ci->name, sizeof ci->name, "%s", cn);
+        ci->keep = (unsigned char)is_wanted_search_cat(cn, ctx->kind);
+      }
+    }
+    net_json_free(cats);
+  }
+
+  char eu[256], ep[256], url[1024];
+  url_encode(ctx->cfg.username, eu, sizeof eu);
+  url_encode(ctx->cfg.password, ep, sizeof ep);
+  const char *act = (ctx->kind == 0) ? "get_live_streams" : (ctx->kind == 1) ? "get_vod_streams" : "get_series";
+  snprintf(url, sizeof url, "%s/player_api.php?username=%s&password=%s&action=%s",
+           ctx->cfg.serverUrl, eu, ep, act);
+  net_get_timeout(url, 60000, on_tab_streams, ctx);
+}
+
+void xtream_fetch_tab_search(int kind, XtreamSearchIndexCb cb, void *ud) {
   OtvConfig cfg;
   xtream_load_config(&cfg);
   if (!cfg.configured) {
     if (cb) cb(NULL, 0, ud);
     return;
   }
-  GlobalSearchCtx *ctx = calloc(1, sizeof *ctx);
+  TabSearchCtx *ctx = calloc(1, sizeof *ctx);
   ctx->cfg = cfg;
   normalize_url(cfg.serverUrl, ctx->cfg.serverUrl, sizeof ctx->cfg.serverUrl);
+  ctx->kind = kind;
   ctx->cb = cb;
   ctx->ud = ud;
-  ctx->pending = 3;
 
-  char eu[256], ep[256];
+  char eu[256], ep[256], url[1024];
   url_encode(ctx->cfg.username, eu, sizeof eu);
   url_encode(ctx->cfg.password, ep, sizeof ep);
+  const char *cact = (kind == 0) ? "get_live_categories" : (kind == 1) ? "get_vod_categories" : "get_series_categories";
+  snprintf(url, sizeof url, "%s/player_api.php?username=%s&password=%s&action=%s",
+           ctx->cfg.serverUrl, eu, ep, cact);
+  net_get_timeout(url, 15000, on_tab_cats, ctx);
+}
 
-  const char *acts[3] = { "get_live_streams", "get_vod_streams", "get_series" };
-  for (int i = 0; i < 3; i++) {
-    GlobalPartReq *pr = calloc(1, sizeof *pr);
-    pr->ctx = ctx;
-    pr->kind = i;
-    char url[1024];
-    snprintf(url, sizeof url, "%s/player_api.php?username=%s&password=%s&action=%s",
-             ctx->cfg.serverUrl, eu, ep, acts[i]);
-    net_get_timeout(url, 25000, on_global_part, pr);
-  }
+void xtream_fetch_all_search(XtreamSearchIndexCb cb, void *ud) {
+  xtream_fetch_tab_search(1, cb, ud);
 }

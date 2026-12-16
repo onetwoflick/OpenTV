@@ -207,6 +207,7 @@ void plat_pre_init(const char *appId) { (void)appId;
   snprintf(devName, sizeof devName, "Android TV %s %s", rel, model);
   fprintf(stderr, "[start] %s, assets %s, data %s\n", devName, assetDir, dataDir);
   SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+  SDL_SetHint(SDL_HINT_RETURN_KEY_HIDES_IME, "1");
   SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 }
 void plat_post_window(SDL_Window *w) { (void)w; }

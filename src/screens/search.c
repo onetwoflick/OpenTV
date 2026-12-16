@@ -22,13 +22,17 @@
 
 static char query[128];
 static int inInput = 1;
+static int clearBtn = 0; /* 0 = text box focused, 1 = Clear button focused */
 
-static OtvSearchItem *globalIdx = NULL;
-static int globalCount = 0;
-static int globalLoading = 0;
+/* Per-tab cached indexes: 0=Live TV, 1=Movies, 2=TV Series */
+static OtvSearchItem *tabIdx[3] = { NULL, NULL, NULL };
+static int tabCount[3] = { 0, 0, 0 };
+static int tabLoaded[3] = { 0, 0, 0 };
+static int tabLoading[3] = { 0, 0, 0 };
 
 static const OtvItem *poolPtrs[MAX_POOL_PTRS];
 static OtvItem results[MAX_RESULTS];
+static char resultKeys[MAX_RESULTS][160];
 static int scores[MAX_RESULTS];
 static int nresults = 0;
 static int focusIdx = 0;
@@ -46,6 +50,13 @@ static int lastSearchTab = -1;
 static void strip_card_year(const char *raw, char *out, size_t cap);
 static void run_search_now(void);
 
+static int current_tab_kind(void) {
+  if (activeModeTab == TAB_LIVE) return 0;
+  if (activeModeTab == TAB_MOVIES) return 1;
+  if (activeModeTab == TAB_SERIES) return 2;
+  return -1;
+}
+
 static int ci_contains(const char *hay, const char *ndl) {
   if (!hay || !ndl || !*ndl) return 0;
   size_t nl = strlen(ndl);
@@ -57,13 +68,35 @@ static int ci_contains(const char *hay, const char *ndl) {
   return 0;
 }
 
-static void norm_cmp(const char *src, char *out, size_t cap) {
-  size_t j = 0;
-  for (size_t i = 0; src && src[i] && j + 1 < cap; i++) {
-    unsigned char c = (unsigned char)src[i];
-    if (isalnum(c)) out[j++] = (char)tolower(c);
+static int ci_word_match(const char *hay, const char *ndl) {
+  if (!hay || !ndl || !*ndl) return 0;
+  size_t nl = strlen(ndl);
+  for (const char *p = hay; *p; p++) {
+    if (p == hay || !isalnum((unsigned char)p[-1])) {
+      size_t i = 0;
+      while (i < nl && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)ndl[i])) i++;
+      if (i == nl) return 1;
+    }
   }
-  out[j] = 0;
+  return 0;
+}
+
+static int all_tokens_match(const char *hay, const char *q) {
+  if (!hay || !q || !*q) return 0;
+  char buf[128];
+  snprintf(buf, sizeof buf, "%s", q);
+  int count = 0;
+  char *p = buf;
+  while (*p) {
+    while (*p && isspace((unsigned char)*p)) p++;
+    if (!*p) break;
+    char *tok = p;
+    while (*p && !isspace((unsigned char)*p)) p++;
+    if (*p) *p++ = 0;
+    if (!ci_contains(hay, tok)) return 0;
+    count++;
+  }
+  return count >= 2;
 }
 
 static void pop_utf8(char *buf) {
@@ -73,6 +106,27 @@ static void pop_utf8(char *buf) {
     while (n > 0 && (buf[n] & 0xc0) == 0x80) n--;
     buf[n] = 0;
   }
+}
+
+static const char *lang_tag_for(const char *cat, const char *title) {
+  if ((cat && ci_contains(cat, "MALAYALAM")) || (title && ci_contains(title, "MALAYALAM"))) return "MAL";
+  if ((cat && ci_contains(cat, "TAMIL")) || (title && ci_contains(title, "TAMIL"))) return "TAM";
+  if ((cat && ci_contains(cat, "TELUGU")) || (title && ci_contains(title, "TELUGU"))) return "TEL";
+  if ((cat && ci_contains(cat, "HINDI")) || (title && ci_contains(title, "HINDI"))) return "HIN";
+  if ((cat && ci_contains(cat, "KANNADA")) || (title && ci_contains(title, "KANNADA"))) return "KAN";
+  if (cat && (ci_contains(cat, "SOUTH IND") || ci_contains(cat, "| IN |") || ci_contains(cat, "INDIAN"))) return "IND";
+  return "ENG";
+}
+
+static int category_bonus(const char *cat) {
+  if (!cat || !*cat) return 0;
+  if (ci_contains(cat, "MALAYALAM")) return 40;
+  if (ci_contains(cat, "SOUTH IND")) return 30;
+  if (ci_contains(cat, "4K")) return 25;
+  if (ci_contains(cat, "NETFLIX")) return 20;
+  if (ci_contains(cat, "LATEST") || ci_contains(cat, "NEW")) return 15;
+  if (ci_contains(cat, "NBA")) return 20;
+  return 0;
 }
 
 static void search_item_to_otv(const OtvSearchItem *s, OtvItem *out) {
@@ -90,96 +144,155 @@ static void search_item_to_otv(const OtvSearchItem *s, OtvItem *out) {
   out->isXtream = 1;
   if (s->streamUrl[0]) {
     snprintf(out->streams[0].url, sizeof out->streams[0].url, "%s", s->streamUrl);
+    snprintf(out->streams[0].quality, sizeof out->streams[0].quality, "%s",
+             s->category[0] ? s->category : "Primary");
     out->nstreams = 1;
+    if (!s->isVod && !s->isSeries) {
+      /* Also append .ts backup for Live TV */
+      const char *m3 = strstr(s->streamUrl, ".m3u8");
+      if (m3) {
+        size_t pre = (size_t)(m3 - s->streamUrl);
+        snprintf(out->streams[1].url, sizeof out->streams[1].url, "%.*s.ts", (int)pre, s->streamUrl);
+        snprintf(out->streams[1].quality, sizeof out->streams[1].quality, "MPEG-TS");
+        out->nstreams = 2;
+      }
+    }
   }
 }
 
-static void add_result_scored(const OtvItem *it, int sc) {
-  if (!it) return;
+static int add_result_scored(const OtvItem *it, const char *dedupKey, int sc) {
+  if (!it) return 0;
+  char key[160];
+  if (dedupKey && dedupKey[0]) {
+    snprintf(key, sizeof key, "%s", dedupKey);
+  } else {
+    char base[144];
+    xtream_norm_match_title(it->title, base, sizeof base);
+    if (!base[0]) snprintf(base, sizeof base, "%s", it->title);
+    if (it->isVod || it->isSeries) {
+      snprintf(key, sizeof key, "%s|%s", base, lang_tag_for(it->category, it->title));
+    } else {
+      snprintf(key, sizeof key, "%s", base);
+    }
+  }
+
   for (int i = 0; i < nresults; i++) {
-    if (strcmp(results[i].title, it->title) == 0 &&
-        strcmp(results[i].streamUrl, it->streamUrl) == 0 &&
-        results[i].seriesId == it->seriesId) {
-      if (sc > scores[i]) scores[i] = sc;
-      return;
+    if (strcmp(resultKeys[i], key) == 0 && results[i].isSeries == it->isSeries) {
+      /* Merge alternate stream URL if distinct */
+      if (it->streamUrl[0] && results[i].nstreams < 6) {
+        int dupUrl = 0;
+        for (int u = 0; u < results[i].nstreams; u++) {
+          if (strcmp(results[i].streams[u].url, it->streamUrl) == 0) { dupUrl = 1; break; }
+        }
+        if (!dupUrl) {
+          OtvStream *st = &results[i].streams[results[i].nstreams++];
+          snprintf(st->url, sizeof st->url, "%s", it->streamUrl);
+          snprintf(st->quality, sizeof st->quality, "%s", it->category[0] ? it->category : "Alt");
+        }
+      }
+      /* Upgrade primary metadata/stream if this copy has higher score (e.g. Malayalam / 4K) */
+      if (sc > scores[i]) {
+        OtvStream saved[6];
+        int nsaved = results[i].nstreams;
+        memcpy(saved, results[i].streams, sizeof saved);
+        results[i] = *it;
+        if (nsaved > results[i].nstreams) {
+          for (int s = 0; s < nsaved && results[i].nstreams < 6; s++) {
+            int exists = 0;
+            for (int k = 0; k < results[i].nstreams; k++) {
+              if (strcmp(results[i].streams[k].url, saved[s].url) == 0) { exists = 1; break; }
+            }
+            if (!exists) results[i].streams[results[i].nstreams++] = saved[s];
+          }
+        }
+        scores[i] = sc;
+      }
+      return 0; /* already in results */
     }
   }
   if (nresults < MAX_RESULTS) {
     results[nresults] = *it;
+    snprintf(resultKeys[nresults], sizeof resultKeys[0], "%s", key);
     scores[nresults] = sc;
     nresults++;
+    return 1; /* newly added */
   }
+  return 0;
 }
 
 static void sort_results(void) {
   for (int i = 1; i < nresults; i++) {
     OtvItem it = results[i];
+    char key[160];
+    snprintf(key, sizeof key, "%s", resultKeys[i]);
     int sc = scores[i];
     int j = i - 1;
     while (j >= 0 && scores[j] < sc) {
       results[j + 1] = results[j];
+      snprintf(resultKeys[j + 1], sizeof resultKeys[0], "%s", resultKeys[j]);
       scores[j + 1] = scores[j];
       j--;
     }
     results[j + 1] = it;
+    snprintf(resultKeys[j + 1], sizeof resultKeys[0], "%s", key);
     scores[j + 1] = sc;
   }
 }
 
-static void on_global_index(OtvSearchItem *items, int count, void *ud) {
-  (void)ud;
-  globalLoading = 0;
-  free(globalIdx);
-  globalIdx = items;
-  globalCount = count;
-  if (strlen(query) >= 2) run_search_now();
-}
-
-static int norm_title_matches(const char *idxNorm, const char *tmdbNorm) {
-  if (!idxNorm || !tmdbNorm || !*tmdbNorm) return 0;
-  size_t tl = strlen(tmdbNorm);
-  if (strncmp(idxNorm, tmdbNorm, tl) != 0) return 0;
-  const char *rest = idxNorm + tl;
-  if (*rest == 0) return 1;
-  if (strlen(rest) == 4 && isdigit((unsigned char)rest[0]) && isdigit((unsigned char)rest[1]) &&
-      isdigit((unsigned char)rest[2]) && isdigit((unsigned char)rest[3])) {
-    return 1;
+static void on_tab_index(OtvSearchItem *items, int count, void *ud) {
+  int kind = (int)(uintptr_t)ud;
+  if (kind < 0 || kind > 2) { free(items); return; }
+  tabLoading[kind] = 0;
+  free(tabIdx[kind]);
+  tabIdx[kind] = items;
+  tabCount[kind] = count;
+  tabLoaded[kind] = 1;
+  if (SCR == SCR_SEARCH && current_tab_kind() == kind && strlen(query) >= 2) {
+    run_search_now();
   }
-  return 0;
 }
 
 static void on_actor_credits(const cJSON *credits, void *ud) {
   if ((unsigned)(uintptr_t)ud != searchGen || !credits) return;
+  int kind = current_tab_kind();
+  if (kind != 1 && kind != 2) return;
   const cJSON *cast = js_arr(credits, "cast");
   if (!cast) return;
+
+  const OtvSearchItem *idx = tabIdx[kind];
+  int cnt = tabCount[kind];
+  if (!idx || cnt <= 0) return;
 
   int matched = 0;
   const cJSON *c;
   cJSON_ArrayForEach(c, cast) {
+    const char *mt = js_str(c, "media_type", "");
+    if (kind == 1 && !strcmp(mt, "tv")) continue;
+    if (kind == 2 && !strcmp(mt, "movie")) continue;
+
     const char *t1 = js_str(c, "title", "");
     if (!t1[0]) t1 = js_str(c, "name", "");
     const char *t2 = js_str(c, "original_title", "");
     if (!t2[0]) t2 = js_str(c, "original_name", "");
+
     char n1[128], n2[128];
-    norm_cmp(t1, n1, sizeof n1);
-    norm_cmp(t2, n2, sizeof n2);
+    xtream_norm_match_title(t1, n1, sizeof n1);
+    xtream_norm_match_title(t2, n2, sizeof n2);
     if (strlen(n1) < 3 && strlen(n2) < 3) continue;
 
-    for (int i = 0; i < globalCount; i++) {
-      if (activeModeTab == TAB_MOVIES && !globalIdx[i].isVod) continue;
-      else if (activeModeTab == TAB_SERIES && !globalIdx[i].isSeries) continue;
-      else if (activeModeTab != TAB_MOVIES && activeModeTab != TAB_SERIES) continue;
-      if (norm_title_matches(globalIdx[i].normTitle, n1) ||
-          norm_title_matches(globalIdx[i].normTitle, n2)) {
+    for (int i = 0; i < cnt; i++) {
+      if ((n1[0] && strcmp(idx[i].normTitle, n1) == 0) ||
+          (n2[0] && strcmp(idx[i].normTitle, n2) == 0)) {
         OtvItem tmp;
-        search_item_to_otv(&globalIdx[i], &tmp);
-        add_result_scored(&tmp, 100);
-        matched++;
+        search_item_to_otv(&idx[i], &tmp);
+        if (add_result_scored(&tmp, NULL, 150 + category_bonus(idx[i].category))) {
+          matched++;
+        }
       }
     }
   }
   sort_results();
-  actorMatched = matched;
+  actorMatched += matched;
 }
 
 static void on_actor_cb(const TmdbActor *actors, int n, void *ud) {
@@ -205,52 +318,64 @@ static void run_search_now(void) {
   nextActorSearchAt = 0;
   lastSearchTab = (int)activeModeTab;
 
-  if (strlen(query) < 2) {
-    return;
-  }
+  if (strlen(query) < 2) return;
 
   char nq[128];
-  norm_cmp(query, nq, sizeof nq);
+  xtream_norm_match_title(query, nq, sizeof nq);
+  if (!nq[0]) {
+    size_t j = 0;
+    for (size_t i = 0; query[i] && j + 1 < sizeof nq; i++) {
+      if (isalnum((unsigned char)query[i])) nq[j++] = (char)tolower((unsigned char)query[i]);
+    }
+    nq[j] = 0;
+  }
 
-  /* 1. Search IPTV global index filtered by activeModeTab */
-  if (activeModeTab != TAB_FREE) {
-    for (int i = 0; i < globalCount; i++) {
-      const OtvSearchItem *s = &globalIdx[i];
-      if (activeModeTab == TAB_LIVE && (s->isVod || s->isSeries)) continue;
-      if (activeModeTab == TAB_MOVIES && !s->isVod) continue;
-      if (activeModeTab == TAB_SERIES && !s->isSeries) continue;
+  int kind = current_tab_kind();
+  if (kind >= 0 && tabIdx[kind] && tabCount[kind] > 0) {
+    const OtvSearchItem *idx = tabIdx[kind];
+    int cnt = tabCount[kind];
+    size_t nql = strlen(nq);
+    for (int i = 0; i < cnt; i++) {
+      const OtvSearchItem *s = &idx[i];
       int sc = 0;
-      if (nq[0] && !strcmp(s->normTitle, nq)) sc = 1000;
-      else if (nq[0] && strncmp(s->normTitle, nq, strlen(nq)) == 0) sc = 500;
-      else if (ci_contains(s->title, query)) sc = 200;
+      if (nq[0] && strcmp(s->normTitle, nq) == 0) sc = 1000;
+      else if (nq[0] && strncmp(s->normTitle, nq, nql) == 0) sc = 700;
+      else if (ci_word_match(s->title, query)) sc = 550;
+      else if (nq[0] && strlen(nq) >= 3 && strstr(s->normTitle, nq) != NULL) sc = 400;
+      else if (all_tokens_match(s->title, query)) sc = 300;
+      else if (ci_contains(s->title, query)) sc = 250;
+
       if (sc > 0) {
         OtvItem tmp;
         search_item_to_otv(s, &tmp);
-        add_result_scored(&tmp, sc);
+        add_result_scored(&tmp, NULL, sc + category_bonus(s->category));
       }
     }
-  }
-
-  /* 2. Search Free Web M3U channels from browser pool (TAB_FREE only) */
-  if (activeModeTab == TAB_FREE) {
+  } else if (activeModeTab == TAB_FREE) {
     int total = browser_search_pool(poolPtrs, MAX_POOL_PTRS);
     for (int i = 0; i < total; i++) {
       const OtvItem *it = poolPtrs[i];
       if (it->isXtream) continue;
       if (ci_contains(it->title, query) || ci_contains(it->category, query)) {
-        add_result_scored(it, 180);
+        add_result_scored(it, NULL, 200);
       }
     }
   }
 
   sort_results();
-  if (activeModeTab == TAB_MOVIES || activeModeTab == TAB_SERIES) {
+  if (kind == 1 || kind == 2) {
     nextActorSearchAt = app_now() + 0.35;
   }
 }
 
 void search_typed(const char *u) {
   if (!u || !*u) return;
+  if (u[0] == '\b' || (unsigned char)u[0] == 127) {
+    pop_utf8(query);
+    if (!query[0]) clearBtn = 0;
+    run_search_now();
+    return;
+  }
   size_t cur = strlen(query);
   size_t add = strlen(u);
   if (cur + add < sizeof query) {
@@ -260,17 +385,17 @@ void search_typed(const char *u) {
 }
 
 static void search_enter(const void *params) {
-  if (!globalIdx && !globalLoading) {
-    globalLoading = 1;
-    xtream_fetch_all_search(on_global_index, NULL);
+  int kind = current_tab_kind();
+  if (kind >= 0 && !tabLoaded[kind] && !tabLoading[kind]) {
+    tabLoading[kind] = 1;
+    xtream_fetch_tab_search(kind, on_tab_index, (void *)(uintptr_t)kind);
   }
   phoneSeq = httpd_typed(0, NULL, 0);
+  clearBtn = 0;
   if (params && *(const char *)params) {
     snprintf(query, sizeof query, "%s", (const char *)params);
     inInput = 0;
     SDL_StopTextInput();
-    hasActor = 0;
-    actorMatched = 0;
     run_search_now();
     return;
   }
@@ -284,8 +409,6 @@ static void search_enter(const void *params) {
   query[0] = 0;
   inInput = 1;
   SDL_StartTextInput();
-  hasActor = 0;
-  actorMatched = 0;
   run_search_now();
 }
 
@@ -304,23 +427,28 @@ static void strip_card_year(const char *raw, char *out, size_t cap) {
   if (n >= 7 && out[n - 1] == ')' && out[n - 6] == '(' &&
       isdigit((unsigned char)out[n - 5]) && isdigit((unsigned char)out[n - 4]) &&
       isdigit((unsigned char)out[n - 3]) && isdigit((unsigned char)out[n - 2])) {
-    n -= 6;
-    while (n > 0 && (out[n - 1] == ' ' || out[n - 1] == '-')) out[--n] = 0;
-    return;
+    size_t cut = n - 6;
+    while (cut > 0 && (out[cut - 1] == ' ' || out[cut - 1] == '-')) cut--;
+    if (cut > 0) { out[cut] = 0; return; }
   }
   if (n >= 7 &&
       out[n - 7] == ' ' && out[n - 6] == '-' && out[n - 5] == ' ' &&
       isdigit((unsigned char)out[n - 4]) && isdigit((unsigned char)out[n - 3]) &&
       isdigit((unsigned char)out[n - 2]) && isdigit((unsigned char)out[n - 1])) {
-    out[n - 7] = 0;
+    size_t cut = n - 7;
+    if (cut > 0) out[cut] = 0;
   }
+}
+
+static int show_actor_banner(void) {
+  return hasActor && (actorMatched > 0 || (topActor.profileUrl[0] && nresults < 5));
 }
 
 static void ensure_visible(void) {
   int row = focusIdx / 4;
   float ch = 576.0f;
   float rowH = 616.0f;
-  float base = hasActor ? 376.0f : 220.0f;
+  float base = show_actor_banner() ? 376.0f : 220.0f;
   float y = base + row * rowH;
   if (y + ch - targetScrollY > SB_H - 56.0f) {
     targetScrollY = y + ch - (SB_H - 56.0f);
@@ -333,6 +461,7 @@ static void ensure_visible(void) {
 static int search_key(int k) {
   if (k == K_DEL) {
     pop_utf8(query);
+    if (!query[0]) clearBtn = 0;
     run_search_now();
     return 1;
   }
@@ -342,6 +471,7 @@ static int search_key(int k) {
       SDL_StopTextInput();
       if (nresults > 0) {
         inInput = 0;
+        clearBtn = 0;
         return 1;
       }
     }
@@ -352,11 +482,25 @@ static int search_key(int k) {
   if (inInput) {
     if (k == K_UP) {
       SDL_StopTextInput();
+      clearBtn = 0;
       topnav_focus(TAB_SEARCH);
+      return 1;
+    }
+    if (k == K_RIGHT && clearBtn == 0 && query[0]) {
+      SDL_StopTextInput();
+      clearBtn = 1;
+      sound_focus();
+      return 1;
+    }
+    if (k == K_LEFT && clearBtn == 1) {
+      clearBtn = 0;
+      SDL_StartTextInput();
+      sound_focus();
       return 1;
     }
     if (k == K_DOWN) {
       SDL_StopTextInput();
+      clearBtn = 0;
       if (nresults > 0) {
         inInput = 0;
         focusIdx = 0;
@@ -365,14 +509,16 @@ static int search_key(int k) {
       return 1;
     }
     if (k == K_OK) {
-      SDL_StopTextInput();
-      if (nresults > 0) {
-        inInput = 0;
-        focusIdx = 0;
-        sound_focus();
-      } else {
+      if (clearBtn == 1) {
+        query[0] = 0;
+        clearBtn = 0;
+        run_search_now();
         SDL_StartTextInput();
+        sound_play(SND_TAB);
+        return 1;
       }
+      SDL_StopTextInput();
+      SDL_StartTextInput();
       return 1;
     }
     return 1;
@@ -382,7 +528,8 @@ static int search_key(int k) {
   if (k == K_UP) {
     if (focusIdx < 4) {
       inInput = 1;
-      SDL_StartTextInput();
+      clearBtn = 0;
+      SDL_StopTextInput();
       sound_focus();
       return 1;
     }
@@ -429,9 +576,13 @@ static void search_tick(float dt) {
 
 static void search_draw(void) {
   float resY = 220.0f;
+  int kind = current_tab_kind();
+  int isLoading = (kind >= 0 && tabLoading[kind]);
+
+  int showActor = show_actor_banner();
 
   /* TMDB Actor Spotlight Banner (scrolls cleanly with results) */
-  if (hasActor) {
+  if (showActor) {
     float ax = 72.0f, ay = resY - scrollY, aw = SB_W - 144.0f, ah = 132.0f;
     if (ay + ah > 190.0f && ay < SB_H) {
       glass_draw(ax, ay, aw, ah, 20.0f, 1.0f, 0, 0, NULL);
@@ -441,7 +592,8 @@ static void search_draw(void) {
         if (atex) gfx_image(atex, ax + 18.0f, ay + 16.0f, 100.0f, 100.0f, 50.0f, 0xffffffffu, 0, 0, 1, 1);
       }
       char actorHdr[192];
-      if (actorMatched > 0) snprintf(actorHdr, sizeof actorHdr, "%s  (%d films in catalog)", topActor.name, actorMatched);
+      const char *kindNoun = (kind == 2) ? "shows" : "films";
+      if (actorMatched > 0) snprintf(actorHdr, sizeof actorHdr, "%s  (%d %s in catalog)", topActor.name, actorMatched, kindNoun);
       else snprintf(actorHdr, sizeof actorHdr, "%s", topActor.name);
       text_draw(actorHdr, ax + 140.0f, ay + 24.0f, 30, 700, RGB(255, 255, 255), 0, aw - 180.0f, ALIGN_LEFT);
       if (topActor.knownFor[0]) {
@@ -454,7 +606,7 @@ static void search_draw(void) {
   }
 
   if (nresults == 0 && strlen(query) >= 2) {
-    text_draw(globalLoading ? "Indexing entire catalog..." : "No matching items found.",
+    text_draw(isLoading ? "Indexing catalog..." : "No matching items found.",
               SB_W * 0.5f, resY + 80.0f, 24, 500, RGBA(148, 163, 184, 220), 0, 1200.0f, ALIGN_CENTER);
   } else {
     /* 4-Column Borderless Stremio-style Results Grid */
@@ -484,6 +636,14 @@ static void search_draw(void) {
         }
       }
       if (foc) gfx_ring_out(x, y, cw, imgH, 16.0f, 4.0f, ACC);
+      if (it->isVod || it->isSeries) {
+        const char *ltag = lang_tag_for(it->category, it->title);
+        if (strcmp(ltag, "ENG") != 0) {
+          gfx_rrect(x + cw - 74.0f, y + 10.0f, 64.0f, 28.0f, 8.0f, RGBA(10, 14, 24, 220));
+          gfx_ring(x + cw - 74.0f, y + 10.0f, 64.0f, 28.0f, 8.0f, 1.5f, ACC);
+          text_draw(ltag, x + cw - 42.0f, y + 14.0f, 16, 700, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
+        }
+      }
       char disp[256];
       strip_card_year(it->title, disp, sizeof disp);
       text_draw_wrapped(disp, x + cw * 0.5f, y + imgH + 16.0f, cw - 8.0f, 2, 30, 700,
@@ -495,19 +655,29 @@ static void search_draw(void) {
   /* Mask scrolled content cleanly above Search Input Pill */
   gfx_rect(0, 0, SB_W, 206.0f, RGB(10, 14, 24));
 
-  /* Search Input Pill */
+  /* Search Input Pill + Clear Button */
   float sx = 72.0f, sy = 126.0f, sw = SB_W - 144.0f, sh = 68.0f;
-  glass_draw(sx, sy, sw, sh, 20.0f, 1.0f, inInput && !topNav.active, 0, NULL);
+  float boxW = query[0] ? (sw - 146.0f) : sw;
+  glass_draw(sx, sy, boxW, sh, 20.0f, 1.0f, inInput && !clearBtn && !topNav.active, 0, NULL);
   if (query[0]) {
-    text_draw(query, sx + 30.0f, sy + 18.0f, 28, 700, RGB(255, 255, 255), 0, sw - 280.0f, ALIGN_LEFT);
+    text_draw(query, sx + 30.0f, sy + 18.0f, 28, 700, RGB(255, 255, 255), 0, boxW - 260.0f, ALIGN_LEFT);
   } else {
-    text_draw("Press OK to open TV keyboard and search...", sx + 30.0f, sy + 18.0f, 26, 500, RGBA(148, 163, 184, 190), 0, sw - 280.0f, ALIGN_LEFT);
+    text_draw("Press OK to open TV keyboard and search...", sx + 30.0f, sy + 18.0f, 26, 500, RGBA(148, 163, 184, 190), 0, boxW - 260.0f, ALIGN_LEFT);
   }
 
   char cnt[64];
-  if (globalLoading) snprintf(cnt, sizeof cnt, "Indexing...");
+  if (isLoading) snprintf(cnt, sizeof cnt, "Indexing...");
   else snprintf(cnt, sizeof cnt, "%d results", nresults);
-  text_draw(cnt, sx + sw - 28.0f, sy + 20.0f, 22, 600, ACC, 0, 0, ALIGN_RIGHT);
+  text_draw(cnt, sx + boxW - 24.0f, sy + 20.0f, 22, 600, ACC, 0, 0, ALIGN_RIGHT);
+
+  if (query[0]) {
+    float cx = sx + boxW + 14.0f, cw = 132.0f;
+    int focClr = (inInput && clearBtn == 1 && !topNav.active);
+    gfx_rrect(cx, sy, cw, sh, 20.0f, focClr ? ACC : RGBA(255, 255, 255, 26));
+    if (focClr) gfx_ring(cx, sy, cw, sh, 20.0f, 3.0f, RGB(255, 255, 255));
+    text_draw("Clear", cx + cw * 0.5f, sy + 20.0f, 22, 700,
+              focClr ? RGB(10, 14, 24) : RGB(241, 245, 249), 0, 0, ALIGN_CENTER);
+  }
 }
 
 void search_register(void) {

@@ -331,6 +331,7 @@ public class MainActivity extends SDLActivity {
             case KeyEvent.KEYCODE_PROG_RED: case KeyEvent.KEYCODE_PROG_GREEN: case KeyEvent.KEYCODE_PROG_YELLOW: case KeyEvent.KEYCODE_PROG_BLUE:
             case KeyEvent.KEYCODE_CHANNEL_UP: case KeyEvent.KEYCODE_CHANNEL_DOWN: case KeyEvent.KEYCODE_PAGE_UP: case KeyEvent.KEYCODE_PAGE_DOWN:
             case KeyEvent.KEYCODE_MENU: case KeyEvent.KEYCODE_INFO: case KeyEvent.KEYCODE_SEARCH:
+            case KeyEvent.KEYCODE_DEL:
                 return true;
             default: return false;
         }
@@ -342,8 +343,8 @@ public class MainActivity extends SDLActivity {
     public boolean dispatchKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
         if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && e.getDevice() != null && e.getDevice().getKeyboardType() == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
-            int u = e.getUnicodeChar(); if (typedQ.size() < 64) {   /* (a keyboard's letters, digits, space and backspace: a remote's own digit keys are not an alphabetic keyboard's) */
-                if (k == KeyEvent.KEYCODE_DEL) typedQ.add("\b"); else if (u > 0 && (Character.isLetterOrDigit(u) || u == ' ')) typedQ.add(new String(Character.toChars(u))); }
+            int u = e.getUnicodeChar(); if (typedQ.size() < 64) {   /* (a keyboard's letters, digits, space: KEYCODE_DEL goes directly via appKey) */
+                if (u > 0 && (Character.isLetterOrDigit(u) || u == ' ')) typedQ.add(new String(Character.toChars(u))); }
         }
         if (appKey(k) && (e.getAction() == KeyEvent.ACTION_DOWN || e.getAction() == KeyEvent.ACTION_UP)) {
             try { nativeTvKey(k, e.getAction() == KeyEvent.ACTION_DOWN, e.getRepeatCount()); } catch (UnsatisfiedLinkError ex) { }

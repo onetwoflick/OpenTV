@@ -406,6 +406,6 @@ void tmdb_actor_credits(int personId,
   CreditsReq *r = calloc(1, sizeof *r);
   r->cb = cb; r->ud = ud;
   char url[512];
-  snprintf(url, sizeof url, TMDB_BASE "/person/%d/movie_credits?api_key=%s", personId, tmdb_api_key());
+  snprintf(url, sizeof url, TMDB_BASE "/person/%d/combined_credits?api_key=%s", personId, tmdb_api_key());
   net_get_timeout(url, 8000, on_credits, r);
 }

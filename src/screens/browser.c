@@ -151,6 +151,10 @@ static void on_list_loaded(int ok, const char *err, OtvItemList *list, void *ud)
 }
 
 static void browser_enter(const void *p) {
+  if (!p && curList.count > 0) {
+    /* Returning via Back from Detail/Player: preserve curList, activePill, focusIdx, and scrollY */
+    return;
+  }
   browseGen++;
   if (p) curParams = *(const BrowseParams *)p;
   otv_itemlist_free(&curList);

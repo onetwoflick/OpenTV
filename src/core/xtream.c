@@ -710,3 +710,121 @@ void xtream_fetch_series_info(long seriesId, XtreamSeriesInfoCb cb, void *ud) {
            r->cfg.serverUrl, eu, ep, seriesId);
   net_get_timeout(api, 12000, on_series_info, r);
 }
+
+/* ---- Global Search Index (all VOD, Series & Live TV) ---- */
+typedef struct {
+  OtvConfig cfg;
+  OtvSearchItem *items;
+  int count;
+  int cap;
+  int pending;
+  XtreamSearchIndexCb cb;
+  void *ud;
+} GlobalSearchCtx;
+
+static void norm_search_str(const char *src, char *out, size_t cap) {
+  size_t j = 0;
+  for (size_t i = 0; src && src[i] && j + 1 < cap; i++) {
+    unsigned char c = (unsigned char)src[i];
+    if (isalnum(c)) out[j++] = (char)tolower(c);
+  }
+  out[j] = 0;
+}
+
+typedef struct {
+  GlobalSearchCtx *ctx;
+  int kind; /* 0=live, 1=vod, 2=series */
+} GlobalPartReq;
+
+static void on_global_part(int st, const unsigned char *body, size_t len, void *ud) {
+  (void)len;
+  GlobalPartReq *pr = ud;
+  GlobalSearchCtx *ctx = pr->ctx;
+  int kind = pr->kind;
+  free(pr);
+
+  if (st >= 200 && st < 300 && body) {
+    cJSON *arr = net_json(body);
+    const cJSON *el;
+    cJSON_ArrayForEach(el, arr) {
+      if (ctx->count >= 30000) break;
+      const char *raw = js_str(el, "name", "");
+      if (!*raw || xtream_is_dummy_header(raw) || xtream_is_gold_tv(raw)) continue;
+
+      if (ctx->count >= ctx->cap) {
+        int ncap = ctx->cap ? ctx->cap * 2 : 2048;
+        if (ncap > 30000) ncap = 30000;
+        OtvSearchItem *ni = realloc(ctx->items, (size_t)ncap * sizeof(OtvSearchItem));
+        if (!ni) break;
+        ctx->items = ni;
+        ctx->cap = ncap;
+      }
+
+      OtvSearchItem *it = &ctx->items[ctx->count++];
+      memset(it, 0, sizeof *it);
+      xtream_clean_title(raw, it->title, sizeof it->title);
+      if (!it->title[0]) snprintf(it->title, sizeof it->title, "%s", raw);
+      norm_search_str(it->title, it->normTitle, sizeof it->normTitle);
+
+      if (kind == 1) {
+        it->isVod = 1;
+        it->streamId = (long)js_int(el, "stream_id", 0);
+        const char *ext = js_str(el, "container_extension", "mp4");
+        snprintf(it->streamUrl, sizeof it->streamUrl, "%s/movie/%s/%s/%ld.%s",
+                 ctx->cfg.serverUrl, ctx->cfg.username, ctx->cfg.password, it->streamId, *ext ? ext : "mp4");
+        snprintf(it->logo, sizeof it->logo, "%s", js_str(el, "stream_icon", ""));
+        snprintf(it->category, sizeof it->category, "Movie");
+      } else if (kind == 2) {
+        it->isSeries = 1;
+        it->seriesId = (long)js_int(el, "series_id", 0);
+        snprintf(it->logo, sizeof it->logo, "%s", js_str(el, "cover", ""));
+        snprintf(it->category, sizeof it->category, "TV Series");
+      } else {
+        it->streamId = (long)js_int(el, "stream_id", 0);
+        snprintf(it->streamUrl, sizeof it->streamUrl, "%s/live/%s/%s/%ld.ts",
+                 ctx->cfg.serverUrl, ctx->cfg.username, ctx->cfg.password, it->streamId);
+        snprintf(it->logo, sizeof it->logo, "%s", js_str(el, "stream_icon", ""));
+        snprintf(it->category, sizeof it->category, "Live TV");
+      }
+      snprintf(it->releaseDate, sizeof it->releaseDate, "%s", js_str(el, "releaseDate", ""));
+    }
+    net_json_free(arr);
+  }
+
+  ctx->pending--;
+  if (ctx->pending <= 0) {
+    if (ctx->cb) ctx->cb(ctx->items, ctx->count, ctx->ud);
+    else free(ctx->items);
+    free(ctx);
+  }
+}
+
+void xtream_fetch_all_search(XtreamSearchIndexCb cb, void *ud) {
+  OtvConfig cfg;
+  xtream_load_config(&cfg);
+  if (!cfg.configured) {
+    if (cb) cb(NULL, 0, ud);
+    return;
+  }
+  GlobalSearchCtx *ctx = calloc(1, sizeof *ctx);
+  ctx->cfg = cfg;
+  normalize_url(cfg.serverUrl, ctx->cfg.serverUrl, sizeof ctx->cfg.serverUrl);
+  ctx->cb = cb;
+  ctx->ud = ud;
+  ctx->pending = 3;
+
+  char eu[256], ep[256];
+  url_encode(ctx->cfg.username, eu, sizeof eu);
+  url_encode(ctx->cfg.password, ep, sizeof ep);
+
+  const char *acts[3] = { "get_live_streams", "get_vod_streams", "get_series" };
+  for (int i = 0; i < 3; i++) {
+    GlobalPartReq *pr = calloc(1, sizeof *pr);
+    pr->ctx = ctx;
+    pr->kind = i;
+    char url[1024];
+    snprintf(url, sizeof url, "%s/player_api.php?username=%s&password=%s&action=%s",
+             ctx->cfg.serverUrl, eu, ep, acts[i]);
+    net_get_timeout(url, 25000, on_global_part, pr);
+  }
+}

@@ -1,11 +1,15 @@
 #include "core/app.h"
+#include "core/cw.h"
 #include "core/keys.h"
 #include "core/m3u.h"
 #include "screens/browser.h"
+#include "screens/player.h"
 #include "ui/gfx.h"
+#include "ui/img.h"
 #include "ui/text.h"
 #include "ui/sound.h"
 #include <stdio.h>
+#include <string.h>
 
 typedef struct {
   const char *title;
@@ -49,6 +53,9 @@ static const HomeCard SERIES_CARDS[] = {
 static int focusIdx = 0;
 static float scrollY = 0.0f;
 static float targetScrollY = 0.0f;
+static int inCw = 0;
+static int cwIdx = 0;
+static int cwBtn = 0; /* 0 = Resume, 1 = Start from Beginning */
 
 static int current_card_count(void) {
   switch (activeModeTab) {
@@ -63,7 +70,8 @@ static int current_card_count(void) {
 static void ensure_visible(void) {
   int row = focusIdx / 4;
   float rowH = 292.0f;
-  float y = 224.0f + row * rowH;
+  float baseOff = cw_count() > 0 ? 504.0f : 224.0f;
+  float y = baseOff + row * rowH;
   if (y - targetScrollY > SB_H - 320.0f) targetScrollY = y - (SB_H - 320.0f);
   if (y - targetScrollY < 224.0f) targetScrollY = y - 224.0f;
   if (targetScrollY < 0.0f) targetScrollY = 0.0f;
@@ -73,6 +81,9 @@ static void home_enter(const void *p) {
   (void)p;
   int n = current_card_count();
   if (focusIdx >= n) focusIdx = 0;
+  inCw = 0;
+  cwBtn = 0;
+  if (cwIdx >= cw_count()) cwIdx = 0;
   scrollY = 0.0f;
   targetScrollY = 0.0f;
 }
@@ -80,9 +91,57 @@ static void home_enter(const void *p) {
 static int home_key(int k) {
   int n = current_card_count();
   if (focusIdx >= n) focusIdx = 0;
+  int cwN = cw_count();
+
+  if (inCw && cwN > 0) {
+    if (cwIdx >= cwN) cwIdx = cwN - 1;
+    if (k == K_LEFT) {
+      if (cwIdx > 0) { cwIdx--; sound_focus(); }
+      return 1;
+    }
+    if (k == K_RIGHT) {
+      if (cwIdx + 1 < cwN) { cwIdx++; sound_focus(); }
+      return 1;
+    }
+    if (k == K_UP) {
+      if (cwBtn == 1) { cwBtn = 0; sound_focus(); }
+      else { topnav_focus((int)activeModeTab); }
+      return 1;
+    }
+    if (k == K_DOWN) {
+      if (cwBtn == 0) { cwBtn = 1; sound_focus(); }
+      else { inCw = 0; cwBtn = 0; ensure_visible(); sound_focus(); }
+      return 1;
+    }
+    if (k == K_OK) {
+      const OtvCwItem *c = cw_get(cwIdx);
+      if (c) {
+        OtvItem it;
+        memset(&it, 0, sizeof it);
+        snprintf(it.title, sizeof it.title, "%s", c->title);
+        snprintf(it.logo, sizeof it.logo, "%s", c->logo);
+        snprintf(it.streamUrl, sizeof it.streamUrl, "%s", c->streamUrl);
+        snprintf(it.category, sizeof it.category, "%s", c->category);
+        snprintf(it.releaseDate, sizeof it.releaseDate, "%s", c->releaseDate);
+        it.isSeries = c->isSeries;
+        player_play_item_at(&it, NULL, 0, 0, cwBtn == 0 ? c->posSec : 0.0);
+        sound_play(SND_PLAY);
+      }
+      return 1;
+    }
+    return 0;
+  }
 
   if (k == K_UP) {
     if (focusIdx < 4) {
+      if (cwN > 0) {
+        inCw = 1;
+        cwBtn = 0;
+        if (cwIdx >= cwN) cwIdx = cwN - 1;
+        targetScrollY = 0.0f;
+        sound_focus();
+        return 1;
+      }
       topnav_focus((int)activeModeTab);
       return 1;
     }
@@ -151,14 +210,66 @@ static void home_draw(void) {
   int n = current_card_count();
   if (focusIdx >= n) focusIdx = 0;
 
+  int cwN = cw_count();
+  float catOff = 0.0f;
+  if (cwN > 0) {
+    float cyHdr = 140.0f - scrollY;
+    if (cyHdr > 80.0f && cyHdr < SB_H) {
+      text_draw("Continue Watching", 72.0f, cyHdr, 30, 700, RGB(248, 250, 252), 0.0f, 0, ALIGN_LEFT);
+    }
+    int startIdx = (cwIdx >= 4) ? cwIdx - 3 : 0;
+    int endIdx = startIdx + 4;
+    if (endIdx > cwN) endIdx = cwN;
+    float cwW = 415.0f, cwH = 178.0f, cwGap = 36.0f, cwX0 = 72.0f, cwY = 188.0f - scrollY;
+    if (cwY + cwH > 90.0f && cwY < SB_H) {
+      for (int i = startIdx; i < endIdx; i++) {
+        const OtvCwItem *c = cw_get(i);
+        if (!c) continue;
+        int col = i - startIdx;
+        float x = cwX0 + col * (cwW + cwGap);
+        int focCard = (inCw && !topNav.active && cwIdx == i && cwBtn == 0);
+        int focAny  = (inCw && !topNav.active && cwIdx == i);
+        gfx_rrect(x, cwY, cwW, cwH, 18.0f, RGB(22, 30, 46));
+        if (c->logo[0]) {
+          GLuint tex = img_get_shaped(c->logo, 96, 134, 10.0f, 1);
+          if (tex) gfx_image(tex, x + 12.0f, cwY + 12.0f, 96.0f, 134.0f, 0.0f, RGB(255, 255, 255), 0.0f, 0.0f, 1.0f, 1.0f);
+        }
+        text_draw(c->title, x + 122.0f, cwY + 26.0f, 22, 700, RGB(248, 250, 252), 0, cwW - 138.0f, ALIGN_LEFT);
+        int mins = (int)(c->posSec / 60.0);
+        char sub[48];
+        snprintf(sub, sizeof sub, "%d min watched", mins > 0 ? mins : 1);
+        text_draw(sub, x + 122.0f, cwY + 66.0f, 17, 500, RGBA(148, 163, 184, 230), 0, cwW - 138.0f, ALIGN_LEFT);
+
+        float pct = (c->durSec > 10.0) ? clampf((float)(c->posSec / c->durSec), 0.03f, 1.0f) : 0.25f;
+        gfx_rrect(x + 122.0f, cwY + 132.0f, cwW - 140.0f, 6.0f, 3.0f, RGBA(255, 255, 255, 35));
+        gfx_rrect(x + 122.0f, cwY + 132.0f, (cwW - 140.0f) * pct, 6.0f, 3.0f, ACC);
+
+        if (focCard) {
+          gfx_ring(x - 3.0f, cwY - 3.0f, cwW + 6.0f, cwH + 6.0f, 20.0f, 3.5f, ACC);
+        }
+        if (focAny) {
+          int focBtn = (cwBtn == 1);
+          float bx = x, by = cwY + cwH + 10.0f, bw = cwW, bh = 38.0f;
+          gfx_rrect(bx, by, bw, bh, 12.0f, focBtn ? ACC : RGBA(255, 255, 255, 26));
+          text_draw("Start from Beginning", bx + bw * 0.5f, by + 9.0f, 18, 700,
+                    focBtn ? RGB(10, 14, 24) : RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
+        }
+      }
+    }
+    catOff = 280.0f;
+  }
+
   const char *heading = (activeModeTab == TAB_FREE) ? "Free Public Web Channels"
     : (activeModeTab == TAB_LIVE) ? "Live TV Categories"
     : (activeModeTab == TAB_MOVIES) ? "Movies & 4K VOD"
     : "TV Series";
 
-  text_draw(heading, 72.0f, 144.0f, 36, 700, RGB(248, 250, 252), 0.0f, 0, ALIGN_LEFT);
+  float hy = 144.0f + catOff - scrollY;
+  if (hy > 80.0f && hy < SB_H) {
+    text_draw(heading, 72.0f, hy, 36, 700, RGB(248, 250, 252), 0.0f, 0, ALIGN_LEFT);
+  }
 
-  float cw = 415.0f, ch = 256.0f, gap = 36.0f, rowH = 292.0f, x0 = 72.0f, y0 = 224.0f;
+  float cw = 415.0f, ch = 256.0f, gap = 36.0f, rowH = 292.0f, x0 = 72.0f, y0 = 224.0f + catOff;
   for (int i = 0; i < n; i++) {
     int row = i / 4;
     int col = i % 4;

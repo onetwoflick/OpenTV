@@ -1,5 +1,6 @@
 #include "screens/player.h"
 #include "core/app.h"
+#include "core/cw.h"
 #include "core/keys.h"
 #include "core/store.h"
 #include "core/video.h"
@@ -131,6 +132,13 @@ void player_play_item(const OtvItem *item, const OtvItem *lineup, int lineupCoun
   sound_quiet(1);
 }
 
+static double pendingSeekSec = 0.0;
+
+void player_play_item_at(const OtvItem *item, const OtvItem *lineup, int lineupCount, int lineupIdx, double startSec) {
+  pendingSeekSec = (!item) ? 0.0 : startSec;
+  player_play_item(item, lineup, lineupCount, lineupIdx);
+}
+
 void player_play_episode(const char *seriesTitle, const OtvEpisode *ep, const char *posterUrl) {
   (void)posterUrl;
   if (!ep || !ep->streamUrl[0]) {
@@ -139,6 +147,11 @@ void player_play_episode(const char *seriesTitle, const OtvEpisode *ep, const ch
   }
   memset(&curItem, 0, sizeof curItem);
   curItem.isSeries = 1;
+  snprintf(curItem.title, sizeof curItem.title, "%s - S%02dE%02d",
+           seriesTitle ? seriesTitle : "Series", ep->season, ep->epNum);
+  if (posterUrl) snprintf(curItem.logo, sizeof curItem.logo, "%s", posterUrl);
+  snprintf(curItem.streamUrl, sizeof curItem.streamUrl, "%s", ep->streamUrl);
+  pendingSeekSec = 0.0;
   pIsLive = 0;
   lineupCnt = 0;
   lineupPos = 0;
@@ -161,6 +174,8 @@ void player_play_episode(const char *seriesTitle, const OtvEpisode *ep, const ch
 
 void player_close(void) {
   if (!pOpen) return;
+  if (!pIsLive) cw_save(&curItem, curUrl, video_time(), video_duration());
+  pendingSeekSec = 0.0;
   pOpen = 0;
   osdVisible = 0;
   tween_set(&osdAlpha, 0.0f);
@@ -349,6 +364,11 @@ int player_key(int k) {
   }
 
   /* VOD Controls */
+  if (k == K_OK && video_state() == VID_ERROR) {
+    plat_play_external(curUrl, curTitle);
+    player_close();
+    return 1;
+  }
   if (k == K_PLAYPAUSE || k == K_PLAY || k == K_PAUSE) {
     if (video_state() == VID_PAUSED) video_play();
     else video_pause();
@@ -417,6 +437,11 @@ void player_tick(float dt) {
   if (!pOpen) return;
   tween_tick(&osdAlpha, dt);
 
+  if (pendingSeekSec > 0.0 && video_state() == VID_PLAYING) {
+    video_seek(pendingSeekSec);
+    pendingSeekSec = 0.0;
+  }
+
   /* Live stream automatic failover on error */
   if (pIsLive && video_state() == VID_ERROR && curItem.nstreams > 1 && streamIdx + 1 < curItem.nstreams) {
     streamIdx++;
@@ -461,7 +486,8 @@ void player_draw(void) {
     const char *err = video_error();
     text_draw(err && *err ? err : "Playback error", SB_W * 0.5f, SB_H * 0.5f - 28.0f,
               24, 700, RGB(248, 113, 113), 0, 480.0f, ALIGN_CENTER);
-    text_draw("Press Back or switch stream", SB_W * 0.5f, SB_H * 0.5f + 10.0f,
+    text_draw(!pIsLive ? "Press OK to Open in VLC  |  Back to Exit" : "Press Back or switch stream",
+              SB_W * 0.5f, SB_H * 0.5f + 10.0f,
               18, 500, RGBA(203, 213, 225, 220), 0, 0, ALIGN_CENTER);
   }
 

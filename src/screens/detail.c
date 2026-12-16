@@ -1,4 +1,5 @@
 #include "core/app.h"
+#include "core/cw.h"
 #include "core/keys.h"
 #include "core/tmdb.h"
 #include "core/xtream.h"
@@ -142,15 +143,27 @@ static int detail_key(int k) {
 
   /* Movie Detail navigation */
   if (focusRow == 0) {
+    const OtvCwItem *cw = cw_find(curItem.streamUrl);
+    int nBtns = (cw && cw->posSec > 10.0) ? 3 : 2;
     if (k == K_UP) { topnav_focus((int)activeModeTab); return 1; }
     if (k == K_LEFT && btnIdx > 0) { btnIdx--; sound_focus(); return 1; }
-    if (k == K_RIGHT && btnIdx < 1) { btnIdx++; sound_focus(); return 1; }
+    if (k == K_RIGHT && btnIdx + 1 < nBtns) { btnIdx++; sound_focus(); return 1; }
     if (k == K_DOWN && hasTmdb && tmdbDet.ncast > 0) { focusRow = 1; castIdx = 0; sound_focus(); return 1; }
     if (k == K_OK) {
-      if (btnIdx == 0) {
-        player_play_item(&curItem, NULL, 0, 0);
+      if (nBtns == 3) {
+        if (btnIdx == 0) {
+          player_play_item_at(&curItem, NULL, 0, 0, cw->posSec);
+        } else if (btnIdx == 1) {
+          player_play_item_at(&curItem, NULL, 0, 0, 0.0);
+        } else {
+          plat_play_external(curItem.streamUrl, curItem.title);
+        }
       } else {
-        plat_play_external(curItem.streamUrl, curItem.title);
+        if (btnIdx == 0) {
+          player_play_item(&curItem, NULL, 0, 0);
+        } else {
+          plat_play_external(curItem.streamUrl, curItem.title);
+        }
       }
       sound_play(SND_PLAY);
       return 1;
@@ -285,9 +298,13 @@ static void detail_draw(void) {
   }
 
   /* Movie Action Buttons */
-  const char *btns[2] = { "Play Movie", "Open in VLC" };
+  const OtvCwItem *cw = cw_find(curItem.streamUrl);
+  int nBtns = (cw && cw->posSec > 10.0) ? 3 : 2;
+  const char *btns3[3] = { "Resume", "Start from Beginning", "Open in VLC" };
+  const char *btns2[2] = { "Play Movie", "Open in VLC" };
+  const char **btns = (nBtns == 3) ? btns3 : btns2;
   float bx = ix, by = 430.0f;
-  for (int i = 0; i < 2; i++) {
+  for (int i = 0; i < nBtns; i++) {
     float bw = 240.0f, bh = 58.0f;
     int foc = (focusRow == 0 && !topNav.active && btnIdx == i);
     if (foc) {

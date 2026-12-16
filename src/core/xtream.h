@@ -100,4 +100,21 @@ void xtream_fetch_vod(const char *section, XtreamListCb cb, void *ud);
 void xtream_fetch_series(const char *section, XtreamListCb cb, void *ud);
 void xtream_fetch_series_info(long seriesId, XtreamSeriesInfoCb cb, void *ud);
 
+/* Lightweight global search index (~1.2 KB/item, supports 30,000+ items across Live, VOD, Series) */
+typedef struct {
+  char title[160];
+  char normTitle[160];
+  char category[64];
+  char logo[320];
+  char streamUrl[384];
+  char releaseDate[16];
+  long streamId;
+  long seriesId;
+  unsigned char isVod;
+  unsigned char isSeries;
+} OtvSearchItem;
+
+typedef void (*XtreamSearchIndexCb)(OtvSearchItem *items, int count, void *ud);
+void xtream_fetch_all_search(XtreamSearchIndexCb cb, void *ud);
+
 #endif

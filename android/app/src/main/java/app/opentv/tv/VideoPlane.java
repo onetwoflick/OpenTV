@@ -21,18 +21,25 @@ import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.BaseDataSource;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.ui.SubtitleView;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /* The video plane under the app (core/video.h on Android TV): Media3's ExoPlayer on a SurfaceView behind SDL's
    transparent drawing, as LG's video plane sits under the app there. The box's own decoders take the picture (Dolby
@@ -56,7 +63,7 @@ public final class VideoPlane {
     private static volatile String audioLines = "", textLines = "";
     private static volatile int audioCur = -1;
     private static float[] place = { 0, 0, 1, 1, 0, 0, 1, 1 };
-    private static boolean wantPlay = true, live;
+    private static boolean wantPlay = true, live, builtLive;
     private static int volTarget = 100;
     private static volatile int dtsMode, builtDts = -1;   /* 0 auto, 1 convert, 2 off */
     public static void setDts(int m) { dtsMode = m; run(() -> { if (player != null && builtDts != dtsMode) { release(); } }); }
@@ -111,26 +118,29 @@ public final class VideoPlane {
         /* as much as the box can spare: a remux at 40-60 Mbit/s needs tens of MB to ride out a slow second (12 MB was two
            seconds of it). The size for the box's memory, then no more than what is free now, less the system's own low
            mark and room for the video decoder */
-        int tierMb = memMb > 0 && memMb < 1300 ? 64 : memMb < 2600 ? 128 : memMb < 4600 ? 256 : 384;
-        int reserveMb = 240;   /* (the player is made once, before the film is known: room for a 4K decoder always) */
-        int bufMb = freeMb < 0 ? (memMb > 0 && memMb < 1300 ? 12 : memMb < 2600 ? 32 : 64) : (int) Math.max(12, Math.min(tierMb, freeMb - reserveMb));
-        /* and never more than 40 % of the app's Java heap: Media3 keeps the buffer as Java byte arrays in that heap, which
-           is far smaller than the box's RAM (256 MB on a 3 GB onn 4K Pro): a 256 MB buffer there filled it whole during a
-           4K remux and the app died of OutOfMemoryError (1.2.0 reports) */
-        long heapMb = Runtime.getRuntime().maxMemory() / (1024 * 1024); int heapCap = heapMb > 0 ? (int) Math.max(12, heapMb * 2 / 5) : bufMb;
+        int tierMb = memMb > 0 && memMb < 1300 ? 64 : memMb < 2600 ? 144 : memMb < 4600 ? 256 : 384;
+        int reserveMb = 200;
+        int bufMb = freeMb < 0 ? (memMb > 0 && memMb < 1300 ? 24 : memMb < 2600 ? 64 : 96) : (int) Math.max(32, Math.min(tierMb, freeMb - reserveMb));
+        long heapMb = Runtime.getRuntime().maxMemory() / (1024 * 1024); int heapCap = heapMb > 0 ? (int) Math.max(24, heapMb / 2) : bufMb;
         if (bufMb > heapCap) bufMb = heapCap;
+        if (live) bufMb = Math.min(bufMb, 24);
         int bufBytes = bufMb * 1024 * 1024;
-        MainActivity.log("[video] player buffer " + bufMb + " MB (" + memMb + " MB of RAM, " + freeMb + " MB free, Java heap " + heapMb + " MB)");
+        MainActivity.log("[video] player buffer " + bufMb + " MB (live=" + live + ", " + memMb + " MB RAM, " + freeMb + " MB free, heap " + heapMb + " MB)");
+        builtLive = live;
         DefaultLoadControl lc = new DefaultLoadControl.Builder()
-            .setBufferDurationsMs(live ? 2500 : 30000, live ? 15000 : 120000, live ? 1000 : 1500, live ? 2000 : 5000)
-            .setBackBuffer(15000, true)
+            .setBufferDurationsMs(live ? 2500 : 50000, live ? 15000 : 150000, live ? 1000 : 1500, live ? 2000 : 4000)
+            .setBackBuffer(live ? 0 : 4000, false)
             .setTargetBufferBytes(bufBytes)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build();
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
-            .setUserAgent("OpenTV/3.0 (Android TV)").setConnectTimeoutMs(20000).setReadTimeoutMs(30000);
+            .setUserAgent("VLC/3.0.20 LibVLC/3.0.20").setConnectTimeoutMs(12000).setReadTimeoutMs(12000);
+        DataSource.Factory dsFactory = live
+            ? new DefaultDataSource.Factory(a, http)
+            : new DefaultDataSource.Factory(a, () -> new ChunkedVodDataSource(http.createDataSource()));
         DefaultExtractorsFactory ex = new DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true);
-        DefaultMediaSourceFactory msf = new DefaultMediaSourceFactory(new DefaultDataSource.Factory(a, http), new MkvSeekHead.Factory(ex)); /* (Matroska: an index listed in a second SeekHead found too) */
+        DefaultMediaSourceFactory msf = new DefaultMediaSourceFactory(dsFactory, new MkvSeekHead.Factory(ex))
+            .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(6)); /* (Matroska: an index listed in a second SeekHead found too) */
         player = new ExoPlayer.Builder(a, rf).setTrackSelector(selector).setLoadControl(lc).setMediaSourceFactory(msf)
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS).build();
         if (rate != 1f) { applied = rate; player.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(rate)); } /* (the speed kept over a new player: one let go on a small box in the background, or rebuilt for DTS) */
@@ -268,6 +278,13 @@ public final class VideoPlane {
         audioLines = ""; textLines = ""; audioCur = -1; wantPlay = true; live = isLive;
         MainActivity.keepScreen(true);
         run(() -> {
+            if (player != null && builtLive != isLive) {
+                player.release();
+                player = null;
+                ViewGroup root = MainActivity.layout();
+                if (root != null) { if (box != null) root.removeView(box); if (subs != null) root.removeView(subs); }
+                box = null; view = null; subs = null;
+            }
             ensure(); if (player == null) { state = 6; error = "no player"; return; }
             /* no subtitle of the file's own until the app picks one (a track flagged "default" was shown by itself) */
             DefaultTrackSelector.Parameters.Builder pb = selector.buildUponParameters().clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
@@ -430,5 +447,172 @@ public final class VideoPlane {
     static void onPause() { run(() -> { if (player != null && player.isPlaying()) { player.pause(); } }); }
     static void release() { run(() -> { if (player != null) { player.release(); player = null; }
         ViewGroup root = MainActivity.layout(); if (root != null) { if (box != null) root.removeView(box); if (subs != null) root.removeView(subs); } box = null; view = null; subs = null; }); }
+
+    /* Reads progressive VOD streams in 4 MB HTTP Range chunks so IPTV proxies/CDNs never throttle or stall
+       a single long-lived open socket after 30-45 minutes. Transparently falls back to single stream if Range unsupported. */
+    private static final class ChunkedVodDataSource extends BaseDataSource {
+        private static final long CHUNK_BYTES = 4L * 1024L * 1024L;
+        private final HttpDataSource upstream;
+        private DataSpec origSpec;
+        private boolean chunking;
+        private boolean upstreamOpened;
+        private boolean started;
+        private long curPos;
+        private long totalSize = C.LENGTH_UNSET;
+        private long chunkRemaining;
+
+        ChunkedVodDataSource(HttpDataSource upstream) {
+            super(true);
+            this.upstream = upstream;
+        }
+
+        @Override public long open(DataSpec dataSpec) throws IOException {
+            origSpec = dataSpec;
+            started = false;
+            transferInitializing(dataSpec);
+            String u = dataSpec.uri != null ? dataSpec.uri.toString().toLowerCase(java.util.Locale.ROOT) : "";
+            boolean isManifest = u.contains(".m3u8") || u.contains(".mpd") || u.contains("/hls") || u.contains("/dash");
+            if (isManifest || dataSpec.length != C.LENGTH_UNSET) {
+                chunking = false;
+                long res = upstream.open(dataSpec);
+                upstreamOpened = true;
+                started = true;
+                transferStarted(dataSpec);
+                return res;
+            }
+            chunking = true;
+            curPos = dataSpec.position;
+            totalSize = C.LENGTH_UNSET;
+            long firstLen = openChunk();
+            if (firstLen == 0 && totalSize != C.LENGTH_UNSET && curPos >= totalSize) {
+                return 0;
+            }
+            started = true;
+            transferStarted(dataSpec);
+            return (totalSize != C.LENGTH_UNSET) ? Math.max(0L, totalSize - origSpec.position) : C.LENGTH_UNSET;
+        }
+
+        private long openChunk() throws IOException {
+            closeUpstream();
+            long reqLen = CHUNK_BYTES;
+            if (totalSize != C.LENGTH_UNSET) {
+                long left = totalSize - curPos;
+                if (left <= 0) { chunkRemaining = 0; return 0; }
+                if (left < reqLen) reqLen = left;
+            }
+            DataSpec chunkSpec = origSpec.buildUpon().setPosition(curPos).setLength(reqLen).build();
+            try {
+                long got = upstream.open(chunkSpec);
+                upstreamOpened = true;
+                Map<String, List<String>> hdrs = upstream.getResponseHeaders();
+                long parsedTotal = parseContentRangeTotal(hdrs);
+                if (parsedTotal > 0) {
+                    totalSize = parsedTotal;
+                    chunkRemaining = got;
+                } else {
+                    /* Server returned 200 OK without Content-Range (Range unsupported): fall back seamlessly */
+                    chunking = false;
+                    chunkRemaining = got;
+                    if (got != C.LENGTH_UNSET && totalSize == C.LENGTH_UNSET) {
+                        totalSize = curPos + got;
+                    }
+                }
+                return got;
+            } catch (HttpDataSource.InvalidResponseCodeException e) {
+                if (e.responseCode == 416) {
+                    if (totalSize == C.LENGTH_UNSET) totalSize = curPos;
+                    chunkRemaining = 0;
+                    return 0;
+                }
+                throw e;
+            }
+        }
+
+        private static long parseContentRangeTotal(Map<String, List<String>> hdrs) {
+            if (hdrs == null) return C.LENGTH_UNSET;
+            for (Map.Entry<String, List<String>> e : hdrs.entrySet()) {
+                if (e.getKey() != null && e.getKey().equalsIgnoreCase("Content-Range") && e.getValue() != null) {
+                    for (String val : e.getValue()) {
+                        int sl = val.lastIndexOf('/');
+                        if (sl >= 0 && sl + 1 < val.length()) {
+                            String tot = val.substring(sl + 1).trim();
+                            if (!tot.equals("*")) {
+                                try { return Long.parseLong(tot); } catch (NumberFormatException ignored) { }
+                            }
+                        }
+                    }
+                }
+            }
+            return C.LENGTH_UNSET;
+        }
+
+        @Override public int read(byte[] buffer, int offset, int length) throws IOException {
+            if (length == 0) return 0;
+            if (!chunking) {
+                int r = upstream.read(buffer, offset, length);
+                if (r > 0) bytesTransferred(r);
+                return r;
+            }
+            for (int retry = 0; retry < 3; retry++) {
+                if (totalSize != C.LENGTH_UNSET && curPos >= totalSize) {
+                    return C.RESULT_END_OF_INPUT;
+                }
+                if (!upstreamOpened || chunkRemaining == 0) {
+                    long opened = openChunk();
+                    if (opened == 0 && totalSize != C.LENGTH_UNSET && curPos >= totalSize) {
+                        return C.RESULT_END_OF_INPUT;
+                    }
+                }
+                try {
+                    int r = upstream.read(buffer, offset, length);
+                    if (r == C.RESULT_END_OF_INPUT) {
+                        closeUpstream();
+                        chunkRemaining = 0;
+                        if (totalSize != C.LENGTH_UNSET && curPos >= totalSize) {
+                            return C.RESULT_END_OF_INPUT;
+                        }
+                        continue;
+                    }
+                    if (r > 0) {
+                        curPos += r;
+                        if (chunkRemaining > 0) chunkRemaining = Math.max(0L, chunkRemaining - r);
+                        bytesTransferred(r);
+                    }
+                    return r;
+                } catch (IOException e) {
+                    closeUpstream();
+                    chunkRemaining = 0;
+                    if (retry == 2) throw e;
+                    MainActivity.log("[video] chunk stall at " + (curPos / (1024 * 1024)) + " MB, reconnecting (" + (retry + 1) + ")");
+                }
+            }
+            return C.RESULT_END_OF_INPUT;
+        }
+
+        @Override public Uri getUri() {
+            Uri u = upstream.getUri();
+            return u != null ? u : (origSpec != null ? origSpec.uri : null);
+        }
+
+        @Override public Map<String, List<String>> getResponseHeaders() {
+            return upstream.getResponseHeaders();
+        }
+
+        private void closeUpstream() {
+            if (upstreamOpened) {
+                upstreamOpened = false;
+                try { upstream.close(); } catch (IOException ignored) { }
+            }
+        }
+
+        @Override public void close() {
+            origSpec = null;
+            closeUpstream();
+            if (started) {
+                started = false;
+                transferEnded();
+            }
+        }
+    }
 }
 

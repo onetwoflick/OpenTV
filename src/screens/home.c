@@ -123,6 +123,8 @@ static int home_key(int k) {
         snprintf(it.streamUrl, sizeof it.streamUrl, "%s", c->streamUrl);
         snprintf(it.category, sizeof it.category, "%s", c->category);
         snprintf(it.releaseDate, sizeof it.releaseDate, "%s", c->releaseDate);
+        it.isVod = 1;
+        it.isXtream = 1;
         it.isSeries = c->isSeries;
         player_play_item_at(&it, NULL, 0, 0, cwBtn == 0 ? c->posSec : 0.0);
         sound_play(SND_PLAY);
@@ -298,7 +300,7 @@ static void home_draw(void) {
       c1 = SERIES_CARDS[i].c1; c2 = SERIES_CARDS[i].c2;
     }
 
-    int focused = (!topNav.active && focusIdx == i);
+    int focused = (!inCw && !topNav.active && focusIdx == i);
     if (focused) gfx_scale_push(1.05f, 1.05f, x + cw * 0.5f, y + ch * 0.5f);
     gfx_rrect_v(x, y, cw, ch, 22.0f, c1, c2);
     if (focused) gfx_ring_out(x, y, cw, ch, 22.0f, 4.0f, RGB(255, 255, 255));

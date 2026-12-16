@@ -208,7 +208,9 @@ static int is_foreign_vod_cat(const char *name) {
     "TR -", "TR |", "RU -", "RU |", "AR -", "AR |",
     "[FR]", "[IT]", "[DE]", "[ES]", "[PT]", "[NL]", "[PL]", "[TR]",
     "FRENCH", "ITALIAN", "GERMAN", "SPANISH", "PORTUGUESE", "ARABIC",
-    "TURKISH", "POLISH", "DUTCH", "RUSSIAN", "ADULT", "XXX", NULL
+    "TURKISH", "POLISH", "DUTCH", "RUSSIAN", "ADULT", "XXX",
+    "MULTI", "MULTI-LANG", "MULTILANG", "LATIN", "BRAZIL",
+    "SWEDISH", "NORWEGIAN", "DANISH", "FINNISH", "GREEK", "ALBANIAN", "BALKAN", "EX-YU", NULL
   };
   for (int i = 0; FOR[i]; i++) {
     if (strstr(name, FOR[i])) return 1;
@@ -667,6 +669,10 @@ static void on_series_info(int st, const unsigned char *body, size_t len, void *
         e->season = sNum;
         e->epNum = js_int(ep, "episode_num", s->count);
         snprintf(e->id, sizeof e->id, "%s", js_str(ep, "id", ""));
+        if (!e->id[0]) {
+          long long idNum = (long long)js_num(ep, "id", 0);
+          if (idNum > 0) snprintf(e->id, sizeof e->id, "%lld", idNum);
+        }
         xtream_clean_title(js_str(ep, "title", ""), e->title, sizeof e->title);
         if (!e->title[0]) snprintf(e->title, sizeof e->title, "Episode %d", e->epNum);
         const char *ext = js_str(ep, "container_extension", "mp4");

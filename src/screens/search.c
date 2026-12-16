@@ -135,6 +135,19 @@ static void on_global_index(OtvSearchItem *items, int count, void *ud) {
   if (strlen(query) >= 2) run_search_now();
 }
 
+static int norm_title_matches(const char *idxNorm, const char *tmdbNorm) {
+  if (!idxNorm || !tmdbNorm || !*tmdbNorm) return 0;
+  size_t tl = strlen(tmdbNorm);
+  if (strncmp(idxNorm, tmdbNorm, tl) != 0) return 0;
+  const char *rest = idxNorm + tl;
+  if (*rest == 0) return 1;
+  if (strlen(rest) == 4 && isdigit((unsigned char)rest[0]) && isdigit((unsigned char)rest[1]) &&
+      isdigit((unsigned char)rest[2]) && isdigit((unsigned char)rest[3])) {
+    return 1;
+  }
+  return 0;
+}
+
 static void on_actor_credits(const cJSON *credits, void *ud) {
   if ((unsigned)(uintptr_t)ud != searchGen || !credits) return;
   const cJSON *cast = js_arr(credits, "cast");
@@ -144,7 +157,9 @@ static void on_actor_credits(const cJSON *credits, void *ud) {
   const cJSON *c;
   cJSON_ArrayForEach(c, cast) {
     const char *t1 = js_str(c, "title", "");
+    if (!t1[0]) t1 = js_str(c, "name", "");
     const char *t2 = js_str(c, "original_title", "");
+    if (!t2[0]) t2 = js_str(c, "original_name", "");
     char n1[128], n2[128];
     norm_cmp(t1, n1, sizeof n1);
     norm_cmp(t2, n2, sizeof n2);
@@ -154,8 +169,8 @@ static void on_actor_credits(const cJSON *credits, void *ud) {
       if (activeModeTab == TAB_MOVIES && !globalIdx[i].isVod) continue;
       else if (activeModeTab == TAB_SERIES && !globalIdx[i].isSeries) continue;
       else if (activeModeTab != TAB_MOVIES && activeModeTab != TAB_SERIES) continue;
-      if ((n1[0] && !strcmp(globalIdx[i].normTitle, n1)) ||
-          (n2[0] && !strcmp(globalIdx[i].normTitle, n2))) {
+      if (norm_title_matches(globalIdx[i].normTitle, n1) ||
+          norm_title_matches(globalIdx[i].normTitle, n2)) {
         OtvItem tmp;
         search_item_to_otv(&globalIdx[i], &tmp);
         add_result_scored(&tmp, 100);

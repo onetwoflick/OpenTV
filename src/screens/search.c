@@ -41,6 +41,7 @@ static int actorMatched = 0;
 static double nextActorSearchAt = 0;
 static unsigned searchGen = 0;
 static int phoneSeq = 0;
+static int lastSearchTab = -1;
 
 static void strip_card_year(const char *raw, char *out, size_t cap);
 static void run_search_now(void);
@@ -150,7 +151,9 @@ static void on_actor_credits(const cJSON *credits, void *ud) {
     if (strlen(n1) < 3 && strlen(n2) < 3) continue;
 
     for (int i = 0; i < globalCount; i++) {
-      if (!globalIdx[i].isVod && !globalIdx[i].isSeries) continue;
+      if (activeModeTab == TAB_MOVIES && !globalIdx[i].isVod) continue;
+      else if (activeModeTab == TAB_SERIES && !globalIdx[i].isSeries) continue;
+      else if (activeModeTab != TAB_MOVIES && activeModeTab != TAB_SERIES) continue;
       if ((n1[0] && !strcmp(globalIdx[i].normTitle, n1)) ||
           (n2[0] && !strcmp(globalIdx[i].normTitle, n2))) {
         OtvItem tmp;
@@ -182,42 +185,53 @@ static void run_search_now(void) {
   focusIdx = 0;
   scrollY = 0.0f;
   targetScrollY = 0.0f;
+  hasActor = 0;
   actorMatched = 0;
+  nextActorSearchAt = 0;
+  lastSearchTab = (int)activeModeTab;
 
   if (strlen(query) < 2) {
-    hasActor = 0;
     return;
   }
 
   char nq[128];
   norm_cmp(query, nq, sizeof nq);
 
-  /* 1. Search entire IPTV global index (30,000+ Movies, Series & Live TV) */
-  for (int i = 0; i < globalCount; i++) {
-    const OtvSearchItem *s = &globalIdx[i];
-    int sc = 0;
-    if (nq[0] && !strcmp(s->normTitle, nq)) sc = 1000;
-    else if (nq[0] && strncmp(s->normTitle, nq, strlen(nq)) == 0) sc = 500;
-    else if (ci_contains(s->title, query)) sc = 200;
-    if (sc > 0) {
-      OtvItem tmp;
-      search_item_to_otv(s, &tmp);
-      add_result_scored(&tmp, sc);
+  /* 1. Search IPTV global index filtered by activeModeTab */
+  if (activeModeTab != TAB_FREE) {
+    for (int i = 0; i < globalCount; i++) {
+      const OtvSearchItem *s = &globalIdx[i];
+      if (activeModeTab == TAB_LIVE && (s->isVod || s->isSeries)) continue;
+      if (activeModeTab == TAB_MOVIES && !s->isVod) continue;
+      if (activeModeTab == TAB_SERIES && !s->isSeries) continue;
+      int sc = 0;
+      if (nq[0] && !strcmp(s->normTitle, nq)) sc = 1000;
+      else if (nq[0] && strncmp(s->normTitle, nq, strlen(nq)) == 0) sc = 500;
+      else if (ci_contains(s->title, query)) sc = 200;
+      if (sc > 0) {
+        OtvItem tmp;
+        search_item_to_otv(s, &tmp);
+        add_result_scored(&tmp, sc);
+      }
     }
   }
 
-  /* 2. Also include Free Web M3U channels from browser pool */
-  int total = browser_search_pool(poolPtrs, MAX_POOL_PTRS);
-  for (int i = 0; i < total; i++) {
-    const OtvItem *it = poolPtrs[i];
-    if (it->isXtream) continue;
-    if (ci_contains(it->title, query) || ci_contains(it->category, query)) {
-      add_result_scored(it, 180);
+  /* 2. Search Free Web M3U channels from browser pool (TAB_FREE only) */
+  if (activeModeTab == TAB_FREE) {
+    int total = browser_search_pool(poolPtrs, MAX_POOL_PTRS);
+    for (int i = 0; i < total; i++) {
+      const OtvItem *it = poolPtrs[i];
+      if (it->isXtream) continue;
+      if (ci_contains(it->title, query) || ci_contains(it->category, query)) {
+        add_result_scored(it, 180);
+      }
     }
   }
 
   sort_results();
-  nextActorSearchAt = app_now() + 0.35;
+  if (activeModeTab == TAB_MOVIES || activeModeTab == TAB_SERIES) {
+    nextActorSearchAt = app_now() + 0.35;
+  }
 }
 
 void search_typed(const char *u) {
@@ -249,6 +263,7 @@ static void search_enter(const void *params) {
   if (query[0] && nresults > 0) {
     inInput = 0;
     SDL_StopTextInput();
+    if (lastSearchTab != (int)activeModeTab) run_search_now();
     return;
   }
   query[0] = 0;

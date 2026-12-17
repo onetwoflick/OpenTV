@@ -184,6 +184,7 @@ void player_close(void) {
 }
 
 int player_is_open(void) { return pOpen; }
+int player_is_idle(void) { return pOpen && !osdVisible && osdAlpha.v < 0.01f && video_state() == VID_PLAYING; }
 int player_open(void) { return pOpen; }
 int player_is_live_transparent(void) { return pOpen; }
 

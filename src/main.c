@@ -108,6 +108,7 @@ int main(int argc, char **argv) {
     gfx_end();
     img_release_unused(0);
     SDL_GL_SwapWindow(win);
+    if (player_is_idle()) SDL_Delay(45);
     if (app_frame() == 1) {
       char mk[1024];
       snprintf(mk, sizeof mk, "%s/starting", plat_data_dir());

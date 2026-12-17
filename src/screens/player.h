@@ -9,6 +9,7 @@ void player_play_episode(const char *seriesTitle, const OtvEpisode *ep, const ch
 void player_close(void);
 
 int  player_is_open(void);
+int  player_is_idle(void);
 int  player_is_live_transparent(void);
 
 int  player_key(int k);

@@ -451,9 +451,10 @@ public final class VideoPlane {
     /* Reads progressive VOD streams in 4 MB HTTP Range chunks so IPTV proxies/CDNs never throttle or stall
        a single long-lived open socket after 30-45 minutes. Transparently falls back to single stream if Range unsupported. */
     private static final class ChunkedVodDataSource extends BaseDataSource {
-        private static final long CHUNK_BYTES = 4L * 1024L * 1024L;
+        private static final long CHUNK_BYTES = 16L * 1024L * 1024L;
         private final HttpDataSource upstream;
         private DataSpec origSpec;
+        private Uri resolvedUri;
         private boolean chunking;
         private boolean upstreamOpened;
         private boolean started;
@@ -481,6 +482,7 @@ public final class VideoPlane {
                 return res;
             }
             chunking = true;
+            resolvedUri = null;
             curPos = dataSpec.position;
             totalSize = C.LENGTH_UNSET;
             long firstLen = openChunk();
@@ -500,10 +502,13 @@ public final class VideoPlane {
                 if (left <= 0) { chunkRemaining = 0; return 0; }
                 if (left < reqLen) reqLen = left;
             }
-            DataSpec chunkSpec = origSpec.buildUpon().setPosition(curPos).setLength(reqLen).build();
+            Uri targetUri = (resolvedUri != null) ? resolvedUri : origSpec.uri;
+            DataSpec chunkSpec = origSpec.buildUpon().setUri(targetUri).setPosition(curPos).setLength(reqLen).build();
             try {
                 long got = upstream.open(chunkSpec);
                 upstreamOpened = true;
+                Uri finalUri = upstream.getUri();
+                if (finalUri != null) resolvedUri = finalUri;
                 Map<String, List<String>> hdrs = upstream.getResponseHeaders();
                 long parsedTotal = parseContentRangeTotal(hdrs);
                 if (parsedTotal > 0) {
@@ -523,6 +528,19 @@ public final class VideoPlane {
                     if (totalSize == C.LENGTH_UNSET) totalSize = curPos;
                     chunkRemaining = 0;
                     return 0;
+                }
+                if (resolvedUri != null && (e.responseCode == 403 || e.responseCode == 404 || e.responseCode == 410)) {
+                    resolvedUri = null;
+                    DataSpec retrySpec = origSpec.buildUpon().setPosition(curPos).setLength(reqLen).build();
+                    long got = upstream.open(retrySpec);
+                    upstreamOpened = true;
+                    Uri finalUri = upstream.getUri();
+                    if (finalUri != null) resolvedUri = finalUri;
+                    Map<String, List<String>> hdrs = upstream.getResponseHeaders();
+                    long parsedTotal = parseContentRangeTotal(hdrs);
+                    if (parsedTotal > 0) { totalSize = parsedTotal; chunkRemaining = got; }
+                    else { chunking = false; chunkRemaining = got; }
+                    return got;
                 }
                 throw e;
             }
@@ -582,6 +600,7 @@ public final class VideoPlane {
                 } catch (IOException e) {
                     closeUpstream();
                     chunkRemaining = 0;
+                    if (retry == 1) resolvedUri = null;
                     if (retry == 2) throw e;
                     MainActivity.log("[video] chunk stall at " + (curPos / (1024 * 1024)) + " MB, reconnecting (" + (retry + 1) + ")");
                 }

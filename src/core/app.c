@@ -185,9 +185,10 @@ void topnav_draw(void) {
   gfx_ring(sbx, 33.0f, sbw, 62.0f, 20.0f, 1.5f, RGBA(148, 163, 184, 80));
 
   /* Active mode pill (synchronized single source of truth!) */
-  if (activeModeTab >= 0 && activeModeTab < TAB_COUNT) {
-    float ax = topNav.chipX[activeModeTab];
-    float aw = topNav.chipW[activeModeTab];
+  int effectiveTab = (SCR == SCR_SETTINGS) ? TAB_SETTINGS : (SCR == SCR_SEARCH) ? TAB_SEARCH : (int)activeModeTab;
+  if (effectiveTab >= 0 && effectiveTab < TAB_COUNT) {
+    float ax = topNav.chipX[effectiveTab];
+    float aw = topNav.chipW[effectiveTab];
     gfx_rrect(ax, 33.0f, aw, 62.0f, 20.0f, RGBA(56, 189, 248, 86));
     gfx_ring(ax, 33.0f, aw, 62.0f, 20.0f, 2.5f, RGB(56, 189, 248));
   }

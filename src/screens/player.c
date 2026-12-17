@@ -27,6 +27,7 @@ static OtvItem lineupBuf[MAX_LINEUP];
 static int lineupCnt = 0;
 static int lineupPos = 0;
 static int streamIdx = 0;
+static int subPos = -1;
 
 /* OSD & HUD state */
 static Tween osdAlpha;
@@ -106,6 +107,7 @@ void player_play_item(const OtvItem *item, const OtvItem *lineup, int lineupCoun
   }
 
   streamIdx = item->activeStreamIdx;
+  subPos = -1;
   if (streamIdx < 0 || streamIdx >= item->nstreams) streamIdx = 0;
   const char *u = (item->nstreams > 0 && item->streams[streamIdx].url[0])
     ? item->streams[streamIdx].url : item->streamUrl;
@@ -156,6 +158,7 @@ void player_play_episode(const char *seriesTitle, const OtvEpisode *ep, const ch
   lineupCnt = 0;
   lineupPos = 0;
   streamIdx = 0;
+  subPos = -1;
 
   snprintf(curTitle, sizeof curTitle, "%s", seriesTitle ? seriesTitle : "Series");
   snprintf(curSub, sizeof curSub, "S%02d E%02d - %s", ep->season, ep->epNum, ep->title);
@@ -196,6 +199,7 @@ static void zap_channel(int delta) {
   lineupPos = (lineupPos + delta + lineupCnt) % lineupCnt;
   curItem = lineupBuf[lineupPos];
   streamIdx = 0;
+  subPos = -1;
   snprintf(curTitle, sizeof curTitle, "%s", curItem.title);
   snprintf(curSub, sizeof curSub, "%s", curItem.category);
   const char *u = (curItem.nstreams > 0 && curItem.streams[0].url[0]) ? curItem.streams[0].url : curItem.streamUrl;
@@ -239,7 +243,6 @@ static void cycle_subs(void) {
     toast("No embedded subtitles", 2000, "SUBS");
     return;
   }
-  static int subPos = -1;
   subPos++;
   if (subPos >= n) {
     subPos = -1;

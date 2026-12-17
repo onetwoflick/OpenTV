@@ -85,7 +85,9 @@ public final class VideoPlane {
        (one full screen of composition for nothing: on a box drawing it in software, a large part of each frame) */
     private static void cues(java.util.List<androidx.media3.common.text.Cue> c) {
         if (subs == null) return; subs.setCues(c);
-        int v = c == null || c.isEmpty() ? android.view.View.INVISIBLE : android.view.View.VISIBLE; if (subs.getVisibility() != v) subs.setVisibility(v); }
+        int v = c == null || c.isEmpty() ? android.view.View.INVISIBLE : android.view.View.VISIBLE;
+        if (subs.getVisibility() != v) subs.setVisibility(v);
+        if (v == android.view.View.VISIBLE) subs.bringToFront(); }
 
     private static void ensure() {
         MainActivity a = MainActivity.self; if (a == null || player != null) return;
@@ -99,6 +101,7 @@ public final class VideoPlane {
         subs.setApplyEmbeddedStyles(false); subs.setApplyEmbeddedFontSizes(false); subs.setFractionalTextSize(0.0533f * 1.2f); subs.setBottomPaddingFraction(subUp);
         subs.setVisibility(android.view.View.INVISIBLE);   /* (shown only while it has lines: see cues()) */
         root.addView(subs, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        subs.bringToFront();
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> applyPlace());
 
         selector = new DefaultTrackSelector(a);

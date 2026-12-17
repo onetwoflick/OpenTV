@@ -67,10 +67,14 @@ static int current_card_count(void) {
   }
 }
 
+static int home_cw_visible(void) {
+  return (activeModeTab == TAB_MOVIES || activeModeTab == TAB_SERIES) && cw_count() > 0;
+}
+
 static void ensure_visible(void) {
   int row = focusIdx / 4;
   float rowH = 292.0f;
-  float baseOff = cw_count() > 0 ? 504.0f : 224.0f;
+  float baseOff = home_cw_visible() ? 504.0f : 224.0f;
   float y = baseOff + row * rowH;
   if (y - targetScrollY > SB_H - 320.0f) targetScrollY = y - (SB_H - 320.0f);
   if (y - targetScrollY < 224.0f) targetScrollY = y - 224.0f;
@@ -91,20 +95,22 @@ static void home_enter(const void *p) {
 static int home_key(int k) {
   int n = current_card_count();
   if (focusIdx >= n) focusIdx = 0;
-  int cwN = cw_count();
+  int cwN = home_cw_visible() ? cw_count() : 0;
 
   if (inCw && cwN > 0) {
     if (cwIdx >= cwN) cwIdx = cwN - 1;
     if (k == K_LEFT) {
-      if (cwIdx > 0) { cwIdx--; sound_focus(); }
+      if (cwBtn == 2) { cwBtn = 1; sound_focus(); }
+      else if (cwIdx > 0) { cwIdx--; cwBtn = 0; sound_focus(); }
       return 1;
     }
     if (k == K_RIGHT) {
-      if (cwIdx + 1 < cwN) { cwIdx++; sound_focus(); }
+      if (cwBtn == 1) { cwBtn = 2; sound_focus(); }
+      else if (cwIdx + 1 < cwN) { cwIdx++; cwBtn = 0; sound_focus(); }
       return 1;
     }
     if (k == K_UP) {
-      if (cwBtn == 1) { cwBtn = 0; sound_focus(); }
+      if (cwBtn >= 1) { cwBtn = 0; sound_focus(); }
       else { topnav_focus((int)activeModeTab); }
       return 1;
     }
@@ -116,6 +122,14 @@ static int home_key(int k) {
     if (k == K_OK) {
       const OtvCwItem *c = cw_get(cwIdx);
       if (c) {
+        if (cwBtn == 2) {
+          cw_remove(c->streamUrl);
+          int rem = cw_count();
+          if (rem == 0) { inCw = 0; cwBtn = 0; }
+          else if (cwIdx >= rem) { cwIdx = rem - 1; }
+          sound_play(SND_TAB);
+          return 1;
+        }
         OtvItem it;
         memset(&it, 0, sizeof it);
         snprintf(it.title, sizeof it.title, "%s", c->title);
@@ -212,7 +226,7 @@ static void home_draw(void) {
   int n = current_card_count();
   if (focusIdx >= n) focusIdx = 0;
 
-  int cwN = cw_count();
+  int cwN = home_cw_visible() ? cw_count() : 0;
   float catOff = 0.0f;
   if (cwN > 0) {
     float cyHdr = 140.0f - scrollY;
@@ -250,11 +264,15 @@ static void home_draw(void) {
           gfx_ring(x - 3.0f, cwY - 3.0f, cwW + 6.0f, cwH + 6.0f, 20.0f, 3.5f, ACC);
         }
         if (focAny) {
-          int focBtn = (cwBtn == 1);
-          float bx = x, by = cwY + cwH + 10.0f, bw = cwW, bh = 38.0f;
-          gfx_rrect(bx, by, bw, bh, 12.0f, focBtn ? ACC : RGBA(255, 255, 255, 26));
-          text_draw("Start from Beginning", bx + bw * 0.5f, by + 9.0f, 18, 700,
-                    focBtn ? RGB(10, 14, 24) : RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
+          float by = cwY + cwH + 10.0f, bh = 38.0f;
+          float b1w = cwW * 0.64f, b2w = cwW * 0.33f, b2x = x + b1w + (cwW * 0.03f);
+          int focB1 = (cwBtn == 1), focB2 = (cwBtn == 2);
+          gfx_rrect(x, by, b1w, bh, 12.0f, focB1 ? ACC : RGBA(255, 255, 255, 26));
+          text_draw("Start from Beginning", x + b1w * 0.5f, by + 9.0f, 17, 700,
+                    focB1 ? RGB(10, 14, 24) : RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
+          gfx_rrect(b2x, by, b2w, bh, 12.0f, focB2 ? RGB(239, 68, 68) : RGBA(255, 255, 255, 26));
+          text_draw("Remove", b2x + b2w * 0.5f, by + 9.0f, 17, 700,
+                    focB2 ? RGB(255, 255, 255) : RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
         }
       }
     }

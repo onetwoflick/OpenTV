@@ -350,7 +350,10 @@ static void browser_draw(void) {
   int isPoster = (curParams.kind == BROWSE_XTREAM_VOD || curParams.kind == BROWSE_XTREAM_SERIES);
 
   if (loading) {
-    text_draw("Fetching channels & movies...", SB_W * 0.5f, SB_H * 0.5f, 28, 600, RGBA(203, 213, 225, 220), 0, 0, ALIGN_CENTER);
+    const char *msg = (curParams.kind == BROWSE_XTREAM_SERIES) ? "Fetching series..."
+      : (curParams.kind == BROWSE_XTREAM_VOD) ? "Fetching movies..."
+      : "Fetching channels...";
+    text_draw(msg, SB_W * 0.5f, SB_H * 0.5f, 28, 600, RGBA(203, 213, 225, 220), 0, 0, ALIGN_CENTER);
   } else if (errMsg[0]) {
     text_draw(errMsg, SB_W * 0.5f, SB_H * 0.5f, 26, 600, RGB(248, 113, 113), 0, 900.0f, ALIGN_CENTER);
   } else if (nfiltered == 0) {

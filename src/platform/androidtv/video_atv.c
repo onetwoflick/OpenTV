@@ -29,6 +29,7 @@ static void load_now(const char *u, double startSec) {
   /* (every load at full volume, as webOS gives each new media: the one player here kept the last one's, and a film
      opened after the home screen's trailer faded out played at volume 0, silent) */
   { const char *d = store_get("dtsMode", "auto"); vcall_i("setDts", !strcmp(d, "convert") ? 1 : !strcmp(d, "off") ? 2 : 0); }   /* Settings › Audio › DTS sound */
+  { const char *lb = store_get("live_buf", "balanced"); vcall_i("setLiveBuffer", !strcmp(lb, "low") ? 0 : !strcmp(lb, "high") ? 2 : 1); }
   { extern int player_open(void); vcall_i("setFilm", player_open() ? 1 : 0); } /* (a film: the TV's mode may follow it and its 4K track is taken; the home screen's trailer: neither, the screen never blinks for it) */
   JNIEnv *e = atv_env(); jmethodID m = atv_method(e, VP, "load", "(Ljava/lang/String;JZ)V"); if (!m) return;
   jstring s = (*e)->NewStringUTF(e, u); (*e)->CallStaticVoidMethod(e, atv_class(e, VP), m, s, (jlong)(startSec * 1000), (jboolean)(liveSrc != 0)); atv_check(e); (*e)->DeleteLocalRef(e, s);
@@ -118,16 +119,26 @@ void video_set_surface(int w, int h) { surfW = w; surfH = h; }
    colour, outline and brightness, as the app's own lines (Settings › Subtitles, the player's style card) */
 static unsigned hexc(const char *h, unsigned dflt) { if (!h || h[0] != '#' || strlen(h) < 7) return dflt; return (unsigned)strtoul(h + 1, NULL, 16) & 0xffffffu; }
 static unsigned dimc(unsigned c, float k) { return ((unsigned)(((c >> 16) & 255) * k) << 16) | ((unsigned)(((c >> 8) & 255) * k) << 8) | (unsigned)((c & 255) * k); }
-static void sub_style_tick(JNIEnv *e) { static int n, wasP = -1; static unsigned was = 0xffffffffu, wasO;
+static void sub_style_tick(JNIEnv *e) { static int n, wasP = -1, wasSz = -1; static unsigned was = 0xffffffffu, wasO, wasBg = 0xffffffffu;
   if (n++ % 30) return; /* (twice a second is enough: the style card changes it while a film plays) */
   float k = atoi(store_get("subsBright", "100")) / 100.0f; if (k <= 0 || k > 1) k = 1;
-  unsigned fg = dimc(hexc(store_get("subsColor", "#ffffff"), 0xffffff), k), ol = dimc(hexc(store_get("subsOutlineColor", "#000000"), 0), k);
-  /* the height over the bottom, as the player's lines (subsPosPct 2..30 %, else the older six steps) */
-  static const int STEP[6] = { 3, 8, 13, 18, 23, 28 }; int pos = atoi(store_get("subsPosPct", "0"));
+  const char *st = store_get("sub_style", "");
+  unsigned fg = dimc(hexc(store_get("subsColor", !strcmp(st, "yellow_outline") ? "#ffe040" : "#ffffff"), 0xffffff), k);
+  unsigned ol = dimc(hexc(store_get("subsOutlineColor", "#000000"), 0), k);
+  unsigned bg = !strcmp(st, "white_box") ? 0x80000000u : 0x00000000u;
+  /* the height over the bottom, as the player's lines (sub_pos / subsPosPct 2..30 %, else the older six steps) */
+  static const int STEP[6] = { 3, 8, 13, 18, 23, 28 };
+  int pos = atoi(store_get("sub_pos", "0"));
+  if (pos < 2 || pos > 30) pos = atoi(store_get("subsPosPct", "0"));
   if (pos < 2 || pos > 30) { int i = atoi(store_get("subsPosition", "1")); pos = STEP[i < 0 || i > 5 ? 1 : i]; }
-  if (fg == was && ol == wasO && pos == wasP) return; was = fg; wasO = ol; wasP = pos;
-  fprintf(stderr, "[video] subtitle view: #%06x on #%06x (brightness %.0f%%), %d%% up\n", fg, ol, k * 100, pos);
-  jmethodID m = atv_method(e, VP, "subStyle", "(III)V"); if (m) { (*e)->CallStaticVoidMethod(e, atv_class(e, VP), m, (jint)(0xff000000u | fg), (jint)(0xff000000u | ol), (jint)pos); atv_check(e); } }
+  int sz = atoi(store_get("sub_size", "120")); if (sz < 50 || sz > 200) sz = 120;
+  if (fg != was || ol != wasO || pos != wasP) {
+    was = fg; wasO = ol; wasP = pos;
+    fprintf(stderr, "[video] subtitle view: #%06x on #%06x (brightness %.0f%%), %d%% up\n", fg, ol, k * 100, pos);
+    jmethodID m = atv_method(e, VP, "subStyle", "(III)V"); if (m) { (*e)->CallStaticVoidMethod(e, atv_class(e, VP), m, (jint)(0xff000000u | fg), (jint)(0xff000000u | ol), (jint)pos); atv_check(e); }
+  }
+  if (sz != wasSz) { wasSz = sz; vcall_i("subSize", sz); }
+  if (bg != wasBg) { wasBg = bg; vcall_i("subBg", (int)bg); } }
 void video_pump(void) {
   JNIEnv *e = atv_env(); sub_style_tick(e); static jmethodID m; if (!m) m = atv_method(e, VP, "poll", "()[J"); if (!m) return;
   jlongArray r = (jlongArray)(*e)->CallStaticObjectMethod(e, atv_class(e, VP), m); if (!atv_check(e) || !r) return;

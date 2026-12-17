@@ -66,19 +66,26 @@ public final class VideoPlane {
     private static boolean wantPlay = true, live, builtLive;
     private static int volTarget = 100;
     private static volatile int dtsMode, builtDts = -1;   /* 0 auto, 1 convert, 2 off */
+    private static volatile int liveBufMode = 1, builtLiveBuf = 1; /* 0 low, 1 balanced, 2 high */
     public static void setDts(int m) { dtsMode = m; run(() -> { if (player != null && builtDts != dtsMode) { release(); } }); }
+    public static void setLiveBuffer(int m) { int c = m < 0 ? 0 : m > 2 ? 2 : m; liveBufMode = c; run(() -> { if (player != null && live && builtLiveBuf != liveBufMode) { release(); } }); }
     public static void setAspect(final int m) { aspectMode = m; run(VideoPlane::applyPlace); }
 
     private static void run(Runnable r) { if (Looper.myLooper() == Looper.getMainLooper()) r.run(); else ui.post(r); }
 
     /* the viewer's colour and brightness (video_atv.c sends them): white and black until then */
-    private static int subFg = android.graphics.Color.WHITE, subEdge = android.graphics.Color.BLACK;
-    private static androidx.media3.ui.CaptionStyleCompat subStyleOf(int fg, int edge) {
-        return new androidx.media3.ui.CaptionStyleCompat(fg, android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT,
+    private static int subFg = android.graphics.Color.WHITE, subEdge = android.graphics.Color.BLACK, subBg = android.graphics.Color.TRANSPARENT;
+    private static int subSizePct = 120;
+    private static androidx.media3.ui.CaptionStyleCompat subStyleOf(int fg, int edge, int bg) {
+        return new androidx.media3.ui.CaptionStyleCompat(fg, bg, android.graphics.Color.TRANSPARENT,
             androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE, edge, null); }
     private static float subUp = 0.09f;   /* the lines' height over the bottom (the viewer's Position) */
     public static void subStyle(final int fg, final int edge, final int posPct) { run(() -> { subFg = fg; subEdge = edge; subUp = posPct / 100f;
-        if (subs != null) { subs.setStyle(subStyleOf(fg, edge)); subs.setBottomPaddingFraction(subUp); } }); }
+        if (subs != null) { subs.setStyle(subStyleOf(fg, edge, subBg)); subs.setBottomPaddingFraction(subUp); } }); }
+    public static void subSize(final int pct) { run(() -> { subSizePct = pct < 50 ? 50 : pct > 200 ? 200 : pct;
+        if (subs != null) subs.setFractionalTextSize(0.0533f * (subSizePct / 100f)); }); }
+    public static void subBg(final int bg) { run(() -> { subBg = bg;
+        if (subs != null) subs.setStyle(subStyleOf(subFg, subEdge, subBg)); }); }
 
     /* the lines Media3 reads itself. The view is hidden while it has none: a shown full-screen view that draws makes the
        window count as drawn everywhere, and Android then blends the whole window over the app's picture every frame
@@ -97,8 +104,8 @@ public final class VideoPlane {
         box.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
         root.addView(box, 0, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));   /* under SDL's surface */
         subs = new SubtitleView(a);   /* (only while the app is still reading a track itself) drawn like the app's own lines: white, outlined, no box */
-        subs.setStyle(subStyleOf(subFg, subEdge));
-        subs.setApplyEmbeddedStyles(false); subs.setApplyEmbeddedFontSizes(false); subs.setFractionalTextSize(0.0533f * 1.2f); subs.setBottomPaddingFraction(subUp);
+        subs.setStyle(subStyleOf(subFg, subEdge, subBg));
+        subs.setApplyEmbeddedStyles(false); subs.setApplyEmbeddedFontSizes(false); subs.setFractionalTextSize(0.0533f * (subSizePct / 100f)); subs.setBottomPaddingFraction(subUp);
         subs.setVisibility(android.view.View.INVISIBLE);   /* (shown only while it has lines: see cues()) */
         root.addView(subs, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         subs.bringToFront();
@@ -126,12 +133,18 @@ public final class VideoPlane {
         int bufMb = freeMb < 0 ? (memMb > 0 && memMb < 1300 ? 24 : memMb < 2600 ? 64 : 96) : (int) Math.max(32, Math.min(tierMb, freeMb - reserveMb));
         long heapMb = Runtime.getRuntime().maxMemory() / (1024 * 1024); int heapCap = heapMb > 0 ? (int) Math.max(24, heapMb / 2) : bufMb;
         if (bufMb > heapCap) bufMb = heapCap;
-        if (live) bufMb = Math.min(bufMb, 24);
+        int liveCapMb = liveBufMode == 0 ? 16 : liveBufMode == 2 ? 40 : 24;
+        if (live) bufMb = Math.min(bufMb, liveCapMb);
         int bufBytes = bufMb * 1024 * 1024;
-        MainActivity.log("[video] player buffer " + bufMb + " MB (live=" + live + ", " + memMb + " MB RAM, " + freeMb + " MB free, heap " + heapMb + " MB)");
+        MainActivity.log("[video] player buffer " + bufMb + " MB (live=" + live + ", mode=" + liveBufMode + ", " + memMb + " MB RAM, " + freeMb + " MB free, heap " + heapMb + " MB)");
         builtLive = live;
+        builtLiveBuf = liveBufMode;
+        int minBufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 4000 : 2500) : 50000;
+        int maxBufMs = live ? (liveBufMode == 0 ? 8000 : liveBufMode == 2 ? 25000 : 15000) : 150000;
+        int playBufMs = live ? (liveBufMode == 0 ? 750 : liveBufMode == 2 ? 1500 : 1000) : 1500;
+        int rebufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 3500 : 2000) : 4000;
         DefaultLoadControl lc = new DefaultLoadControl.Builder()
-            .setBufferDurationsMs(live ? 2500 : 50000, live ? 15000 : 150000, live ? 1000 : 1500, live ? 2000 : 4000)
+            .setBufferDurationsMs(minBufMs, maxBufMs, playBufMs, rebufMs)
             .setBackBuffer(live ? 0 : 4000, false)
             .setTargetBufferBytes(bufBytes)
             .setPrioritizeTimeOverSizeThresholds(false)

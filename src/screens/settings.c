@@ -15,9 +15,10 @@
 
 static OtvConfig cfg;
 static int editingField = -1; /* 0=url, 1=user, 2=pass */
-static int colIdx = 0;        /* 0=IPTV Account, 1=App & Updates */
+static int colIdx = 0;        /* 0=IPTV Account, 1=Playback & Updates */
 static int rowLeft = 0;       /* 0=url, 1=user, 2=pass, 3=Connect, 4=Disconnect */
-static int rowRight = 0;      /* 0=Default Player, 1=Update Channel, 2=Check/Install Update */
+static int rowRight = 0;      /* 0..7 right panel items */
+static int scrollRight = 0;   /* top visible row in right panel */
 
 static int connecting = 0;
 static int phoneSeq = 0;
@@ -114,13 +115,23 @@ static int settings_key(int k) {
 
   if (k == K_UP) {
     if (colIdx == 0 && rowLeft > 0) { rowLeft--; sound_focus(); return 1; }
-    if (colIdx == 1 && rowRight > 0) { rowRight--; sound_focus(); return 1; }
+    if (colIdx == 1 && rowRight > 0) {
+      rowRight--;
+      if (rowRight < scrollRight) scrollRight = rowRight;
+      sound_focus();
+      return 1;
+    }
     topnav_focus(TAB_SETTINGS);
     return 1;
   }
   if (k == K_DOWN) {
     if (colIdx == 0 && rowLeft < 4) { rowLeft++; sound_focus(); return 1; }
-    if (colIdx == 1 && rowRight < 2) { rowRight++; sound_focus(); return 1; }
+    if (colIdx == 1 && rowRight < 7) {
+      rowRight++;
+      if (rowRight >= scrollRight + 4) scrollRight = rowRight - 3;
+      sound_focus();
+      return 1;
+    }
     return 1;
   }
 
@@ -145,10 +156,35 @@ static int settings_key(int k) {
         store_set("default_player", strcmp(cur, "vlc") == 0 ? "exo" : "vlc");
         sound_play(SND_TOGGLE);
       } else if (rowRight == 1) {
+        const char *cur = store_get("dtsMode", "auto");
+        const char *nxt = strcmp(cur, "auto") == 0 ? "convert" : (strcmp(cur, "convert") == 0 ? "off" : "auto");
+        store_set("dtsMode", nxt);
+        sound_play(SND_TOGGLE);
+      } else if (rowRight == 2) {
+        const char *cur = store_get("live_buf", "balanced");
+        const char *nxt = strcmp(cur, "low") == 0 ? "balanced" : (strcmp(cur, "balanced") == 0 ? "high" : "low");
+        store_set("live_buf", nxt);
+        sound_play(SND_TOGGLE);
+      } else if (rowRight == 3) {
+        const char *cur = store_get("sub_size", "100");
+        const char *nxt = strcmp(cur, "85") == 0 ? "100" : (strcmp(cur, "100") == 0 ? "120" : (strcmp(cur, "120") == 0 ? "140" : "85"));
+        store_set("sub_size", nxt);
+        sound_play(SND_TOGGLE);
+      } else if (rowRight == 4) {
+        const char *cur = store_get("sub_pos", "9");
+        const char *nxt = strcmp(cur, "6") == 0 ? "9" : (strcmp(cur, "9") == 0 ? "14" : "6");
+        store_set("sub_pos", nxt);
+        sound_play(SND_TOGGLE);
+      } else if (rowRight == 5) {
+        const char *cur = store_get("sub_style", "white_outline");
+        const char *nxt = strcmp(cur, "white_outline") == 0 ? "yellow_outline" : (strcmp(cur, "yellow_outline") == 0 ? "white_box" : "white_outline");
+        store_set("sub_style", nxt);
+        sound_play(SND_TOGGLE);
+      } else if (rowRight == 6) {
         const char *ch = update_channel();
         update_set_channel(strcmp(ch, "beta") == 0 ? "stable" : "beta");
         sound_play(SND_TOGGLE);
-      } else if (rowRight == 2) {
+      } else if (rowRight == 7) {
         if (update_state() == UPD_AVAIL) {
           update_start_install();
         } else {
@@ -179,7 +215,7 @@ static void draw_field(const char *label, const char *val, int mask, float x, fl
   text_draw(label, x, y, 18, 600, editing ? ACC : RGBA(148, 163, 184, 220), 0, 0, ALIGN_LEFT);
   float by = y + 26.0f;
   gfx_rrect(x, by, w, 54.0f, 14.0f, editing ? RGB(15, 32, 54) : RGB(20, 26, 40));
-  gfx_ring(x, by, w, 54.0f, 14.0f, (focused || editing) ? 2.5f : 1.0f, (focused || editing) ? ACC : RGBA(255, 255, 255, 38));
+  gfx_ring(x, by, w, 54.0f, 14.0f, (focused || editing) ? 1.8f : 1.0f, (focused || editing) ? ACC : RGBA(255, 255, 255, 28));
   char disp[128];
   if (mask && val && *val) {
     size_t len = strlen(val);
@@ -228,6 +264,17 @@ static void settings_draw(void) {
   text_draw(panelTitle, rx + 32.0f, ry + 26.0f, 26, 700, ACC, 0, 0, ALIGN_LEFT);
 
   const char *defPl = strcmp(store_get("default_player", "exo"), "vlc") == 0 ? "External (VLC / MX)" : "Built-in Media3 + FFmpeg";
+  const char *dtsRaw = store_get("dtsMode", "auto");
+  const char *dtsVal = strcmp(dtsRaw, "convert") == 0 ? "Convert (PCM)" : (strcmp(dtsRaw, "off") == 0 ? "Off (Passthrough)" : "Auto (FFmpeg)");
+  const char *bufRaw = store_get("live_buf", "balanced");
+  const char *bufVal = strcmp(bufRaw, "low") == 0 ? "Low Latency" : (strcmp(bufRaw, "high") == 0 ? "High Stability" : "Balanced");
+  const char *szRaw  = store_get("sub_size", "100");
+  char szVal[16];
+  snprintf(szVal, sizeof szVal, "%s%%", szRaw);
+  const char *posRaw = store_get("sub_pos", "9");
+  const char *posVal = strcmp(posRaw, "6") == 0 ? "Low (6%)" : (strcmp(posRaw, "14") == 0 ? "High (14%)" : "Default (9%)");
+  const char *styRaw = store_get("sub_style", "white_outline");
+  const char *styVal = strcmp(styRaw, "yellow_outline") == 0 ? "Yellow / Outline" : (strcmp(styRaw, "white_box") == 0 ? "White / Soft Box" : "White / Outline");
   const char *updCh = strcmp(update_channel(), "beta") == 0 ? "Beta (v3-native)" : "Stable (main)";
   const char *updMsg = update_status_msg();
   char updAct[128];
@@ -235,15 +282,31 @@ static void settings_draw(void) {
   else if (updMsg && *updMsg) snprintf(updAct, sizeof updAct, "%s", updMsg);
   else snprintf(updAct, sizeof updAct, "Check for Updates");
 
-  const char *rLabels[3] = { "Default VOD Player", "Auto-Update Channel", "Software Update" };
-  const char *rVals[3]   = { defPl, updCh, updAct };
+  const char *rLabels[8] = {
+    "Default VOD Player",
+    "Audio / DTS Mode",
+    "Live TV Buffer",
+    "Subtitle Size",
+    "Subtitle Position",
+    "Subtitle Style",
+    "Auto-Update Channel",
+    "Software Update"
+  };
+  const char *rVals[8] = { defPl, dtsVal, bufVal, szVal, posVal, styVal, updCh, updAct };
 
-  for (int i = 0; i < 3; i++) {
-    float iy = ry + 84.0f + i * 82.0f;
+  char pageHint[32];
+  snprintf(pageHint, sizeof pageHint, "%d / 8", rowRight + 1);
+  text_draw(pageHint, rx + rw - 32.0f, ry + 30.0f, 18, 600, RGBA(148, 163, 184, 180), 0, 0, ALIGN_RIGHT);
+
+  for (int v = 0; v < 4; v++) {
+    int i = scrollRight + v;
+    if (i >= 8) break;
+    float iy = ry + 78.0f + v * 64.0f;
     int foc = (!topNav.active && colIdx == 1 && rowRight == i);
-    gfx_rrect(rx + 32.0f, iy, rw - 64.0f, 64.0f, 16.0f, foc ? ACC : RGBA(255, 255, 255, 18));
-    text_draw(rLabels[i], rx + 56.0f, iy + 18.0f, 21, 600, foc ? RGB(10, 14, 24) : RGB(248, 250, 252), 0, 0, ALIGN_LEFT);
-    text_draw(rVals[i], rx + rw - 56.0f, iy + 18.0f, 20, 700, foc ? RGB(10, 14, 24) : ACC, 0, 480.0f, ALIGN_RIGHT);
+    gfx_rrect(rx + 32.0f, iy, rw - 64.0f, 54.0f, 14.0f, foc ? RGBA(30, 48, 72, 230) : RGBA(20, 26, 40, 190));
+    gfx_ring(rx + 32.0f, iy, rw - 64.0f, 54.0f, 14.0f, foc ? 1.8f : 1.0f, foc ? ACC : RGBA(255, 255, 255, 22));
+    text_draw(rLabels[i], rx + 52.0f, iy + 14.0f, 20, 600, foc ? RGB(255, 255, 255) : RGB(226, 232, 240), 0, 0, ALIGN_LEFT);
+    text_draw(rVals[i], rx + rw - 52.0f, iy + 14.0f, 19, 700, ACC, 0, 420.0f, ALIGN_RIGHT);
   }
 
   /* Companion QR Code */

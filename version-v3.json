@@ -1,10 +1,10 @@
 {
-  "versionCode": 126,
-  "versionName": "3.2.9",
+  "versionCode": 127,
+  "versionName": "3.2.10",
   "appName": "OpenTV",
   "channel": "v3-native",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/OpenTV-v3.apk",
-  "sha256": "113b30c72461b5c26d36b8e54b9995921380a7dc6880e335f6f75c2cc4088314",
+  "sha256": "fa7d47cad26a95279a299d9379e7e43b62fa06d5134633916c8c541572b01f15",
   "githubUrl": "https://github.com/onetwoflick/OpenTV/tree/v3-native",
   "releaseDate": "2026-12-11",
   "releaseNotes": "OpenTV v3.0.0 Native (C11 + OpenGL ES 2.0 + Media3 FFmpeg):\n• Hardware-accelerated 60fps Android TV UI with frosted glass & gliding focus rings\n• Built-in Media3 ExoPlayer + Jellyfin FFmpeg decoder (AC3, E-AC3, DTS, TrueHD, HDR10, 4K)\n• Fixed initial Live TV / Free Web tab synchronization\n• Full Xtream Codes Live TV, Movies, Series, Free Web M3U, and TMDB Cast Search"

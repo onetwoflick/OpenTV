@@ -102,11 +102,13 @@ int main(int argc, char **argv) {
     lastMs = nowMs;
 
     text_frame_begin();
+    img_frame();
     app_tick(dt);
     gfx_begin(player_is_live_transparent() ? RGBA(0, 0, 0, 0) : RGB(10, 14, 24));
     app_draw();
     gfx_end();
-    img_release_unused(0);
+    if (player_is_open()) { img_release_unused(8); gfx_pool_clear(); }
+    else img_release_unused(0);
     SDL_GL_SwapWindow(win);
     if (player_is_idle()) SDL_Delay(45);
     if (app_frame() == 1) {

@@ -1,13 +1,17 @@
-# OpenTV
+# OpenTV for Android TV
 
-Premier Smart IPTV Player for Android TV & Samsung Smart TVs.
+OpenTV plays Live TV, movies and series from your own Xtream or M3U sources.
 
-## Download
-Latest Release: [OpenTV.apk](https://raw.githubusercontent.com/onetwoflick/OpenTV/main/OpenTV.apk) (v2.2.0)
+## Downloads
 
-## Features
-- **Xtream Codes API Integration**: Stream Live TV and Movies (VOD) directly from your IPTV provider.
-- **Curated Malayalam & English Feeds**: Dedicated rows for Malayalam (`AS | IN | MALAYALAM` & `VOD | IN | MALAYALAM`) and English channels & 4K movies.
-- **Slide-Out Quick Channel Guide**: Press **Left Arrow (◀)** or **Guide** button on your TV remote to browse and switch channels without leaving playback.
-- **Multi-Stream Failover**: Automatic switching between high-speed alternative CDN streams.
-- **In-App Auto Updates**: Built-in check-for-updates system fetching latest APK releases directly from GitHub.
+- [Stable APK](https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/OpenTV-v3.apk) · [Release notes and SHA-256](https://github.com/onetwoflick/OpenTV/blob/v3-native/version-v3.json)
+- [Beta APK](https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk) · [Release notes and SHA-256](https://github.com/onetwoflick/OpenTV/blob/v3-development/version-beta.json)
+
+Beta installs alongside Stable. Each app has its own account settings and viewing history.
+Beta checks GitHub when it starts. To check manually, select **Settings → Software Update** and press OK.
+Installation requires confirmation. Switching back to Stable is as simple as opening OpenTV from the launcher.
+
+## Development
+
+The Android TV app uses C11, OpenGL ES 2.0 and Media3 with the Jellyfin FFmpeg decoder.
+See [the Beta workflow](BETA.md) for local builds, verification, recovery and release approval.

@@ -7,5 +7,5 @@
   "sha256": "141809c07aaf6b6739247cf48bf064b9f7b9751206382c3d0725529cfa7e74d8",
   "githubUrl": "https://github.com/onetwoflick/OpenTV/tree/v3-native",
   "releaseDate": "2026-12-11",
-  "releaseNotes": "OpenTV v3.0.0 Native (C11 + OpenGL ES 2.0 + Media3 FFmpeg):\n• Hardware-accelerated 60fps Android TV UI with frosted glass & gliding focus rings\n• Built-in Media3 ExoPlayer + Jellyfin FFmpeg decoder (AC3, E-AC3, DTS, TrueHD, HDR10, 4K)\n• Fixed initial Live TV / Free Web tab synchronization\n• Full Xtream Codes Live TV, Movies, Series, Free Web M3U, and TMDB Cast Search"
+  "releaseNotes": "OpenTV v3.2.11 restores the Live TV focus highlight and resynchronizes audio and video after switching audio tracks."
 }

@@ -17,7 +17,9 @@ allow OpenTV Beta and repeat the check. No token is included in the APK.
 
 Run ./build-beta.ps1 and ./stage-release.ps1 -Manifest dist/<version>/version-beta.json
 without a serial to verify. Copy both OpenTV-beta.apk and version-beta.json from
-that same output directory to the repository root. Commit them together on
+that same output directory to the repository root. Run ./check-release.ps1
+to verify the versions, links, release notes, package IDs, signers and hashes.
+Commit them together on
 v3-development with the tested source. Push only with user authorization.
 Verify the public manifest, APK digest and update prompt. Leave the production
 branch alone. Never put credentials in a feed URL. The version number must be

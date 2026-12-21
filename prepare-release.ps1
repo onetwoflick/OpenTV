@@ -58,6 +58,7 @@ try {
     $manifest.releaseNotes = $Notes
     $manifest.releaseDate = Get-Date -Format yyyy-MM-dd
     $manifest | ConvertTo-Json | Set-Content version-v3.json -Encoding utf8
+    ./check-release.ps1 -Track stable
     git add pkg/appinfo.json pkg/appinfo-beta.json OpenTV-v3.apk version-v3.json
     git commit -m "Prepare v$Version from tested Beta $revision"
     if ($LASTEXITCODE) { throw 'Candidate commit failed' }

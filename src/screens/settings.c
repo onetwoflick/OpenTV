@@ -181,7 +181,7 @@ static int settings_key(int k) {
         store_set("sub_style", nxt);
         sound_play(SND_TOGGLE);
       } else if (rowRight == 6) {
-        update_check(1);
+        update_check(2);
         sound_play(SND_TOGGLE);
       } else if (rowRight == 7) {
         if (update_state() == UPD_AVAIL) {
@@ -274,7 +274,7 @@ static void settings_draw(void) {
   const char *posVal = strcmp(posRaw, "6") == 0 ? "Low (6%)" : (strcmp(posRaw, "14") == 0 ? "High (14%)" : "Default (9%)");
   const char *styRaw = store_get("sub_style", "white_outline");
   const char *styVal = strcmp(styRaw, "yellow_outline") == 0 ? "Yellow / Outline" : (strcmp(styRaw, "white_box") == 0 ? "White / Soft Box" : "White / Outline");
-  const char *updCh = "Manage channels";
+  const char *updCh = "Release notes and recovery";
   const char *updMsg = update_status_msg();
   char updAct[128];
   if (update_state() == UPD_AVAIL) snprintf(updAct, sizeof updAct, "Install v%s Now", update_avail_ver());
@@ -288,7 +288,7 @@ static void settings_draw(void) {
     "Subtitle Size",
     "Subtitle Position",
     "Subtitle Style",
-    "Auto-Update Channel",
+    "Advanced",
     "Software Update"
   };
   const char *rVals[8] = { defPl, dtsVal, bufVal, szVal, posVal, styVal, updCh, updAct };

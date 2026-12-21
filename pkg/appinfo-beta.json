@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.11-recovery.134",
-  "versionCode": 134,
+  "version": "3.2.11-recovery.136",
+  "versionCode": 136,
   "releaseNotes": "Restore the v3.2.11 player and account UI inside Beta. Keeps Beta data and the local update menu. Stable is unaffected.",
   "title": "OpenTV Beta"
 }

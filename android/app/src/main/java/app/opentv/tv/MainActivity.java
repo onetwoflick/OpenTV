@@ -169,7 +169,7 @@ public class MainActivity extends SDLActivity {
     private static void updFail(String why) { updateQ.add("{\"returnValue\":false,\"errorText\":" + q(why) + "}"); log("[update] " + why); }
     public static void releaseMenu(int manual) {
         MainActivity a = self;
-        if (a != null) a.runOnUiThread(() -> ReleaseCenter.open(a, manual != 0));
+        if (a != null) a.runOnUiThread(() -> ReleaseCenter.open(a, manual));
     }
     public static void updateCancel(int unused) { updCancel = true; }
     /* the update asked for while the system's leave to install apps was still to be given: started once it is (onResume) */

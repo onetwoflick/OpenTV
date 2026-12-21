@@ -14,6 +14,7 @@
 #include <string.h>
 
 static OtvConfig cfg;
+static Uint32 editorOpenedAt;
 static int editingField = -1; /* 0=url, 1=user, 2=pass */
 static int colIdx = 0;        /* 0=IPTV Account, 1=Playback & Updates */
 static int rowLeft = 0;       /* 0=url, 1=user, 2=pass, 3=Connect, 4=Disconnect */
@@ -86,7 +87,9 @@ static void settings_text(const char *utf8) {
   if (editingField < 0 || !utf8) return;
   size_t cap = 0;
   char *buf = active_field_buf(&cap);
-  if (buf && strlen(buf) + strlen(utf8) < cap) strcat(buf, utf8);
+  if (!buf) return;
+  if (*utf8 == '\b' || *utf8 == 127) { pop_utf8(buf); return; }
+  if (strlen(buf) + strlen(utf8) < cap) strcat(buf, utf8);
 }
 
 static int settings_key(int k) {
@@ -97,6 +100,9 @@ static int settings_key(int k) {
       if (buf) pop_utf8(buf);
       return 1;
     }
+    /* A second Enter during the IME animation can cancel the opening request.
+       Always let Back dismiss immediately. */
+    if (k == K_OK && SDL_GetTicks() - editorOpenedAt < 350u) return 1;
     if (k == K_BACK || k == K_OK) {
       editingField = -1;
       SDL_StopTextInput();
@@ -145,6 +151,7 @@ static int settings_key(int k) {
     if (colIdx == 0) {
       if (rowLeft <= 2) {
         editingField = rowLeft;
+        editorOpenedAt = SDL_GetTicks();
         SDL_StartTextInput();
       } else if (rowLeft == 3 && !connecting) {
         connecting = 1;

@@ -517,8 +517,7 @@ static int search_key(int k) {
         sound_play(SND_TAB);
         return 1;
       }
-      SDL_StopTextInput();
-      SDL_StartTextInput();
+      if (!SDL_IsScreenKeyboardShown(SDL_GetKeyboardFocus())) SDL_StartTextInput();
       return 1;
     }
     return 1;

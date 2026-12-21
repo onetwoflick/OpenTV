@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.12-beta.10",
-  "versionCode": 141,
-  "releaseNotes": "Removed the 512-channel Live TV lineup limit with compact dynamic storage. Preserves exact channel position, filter boundaries, backup streams, wraparound and up to 6-digit channel entry.",
+  "version": "3.2.12-beta.11",
+  "versionCode": 142,
+  "releaseNotes": "Smart stream recovery: detects prolonged loading, buffering stalls and frozen VOD playback, retries with backoff, switches backups automatically, remembers the last working stream, and preserves VOD resume position.",
   "title": "OpenTV Beta"
 }

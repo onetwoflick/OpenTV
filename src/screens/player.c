@@ -3,6 +3,7 @@
 #include "core/cw.h"
 #include "core/checkpoint.h"
 #include "core/lineup.h"
+#include "core/stream_recovery.h"
 #include <SDL2/SDL.h>
 #include "core/keys.h"
 #include "core/store.h"
@@ -82,6 +83,12 @@ static void fmt_time(double sec, char *out, size_t cap) {
 }
 
 static PlaybackCheckpoint checkpoint;
+static StreamRecovery recovery;
+static StreamMemory streamMem;
+
+static uint64_t current_channel_key(const OtvItem *it) {
+  return it ? stream_mem_hash(it->title, it->streamId) : 0ULL;
+}
 
 static void start_stream(const char *url, int isLive) {
   checkpoint = (PlaybackCheckpoint){.lastMs = SDL_GetTicks()};
@@ -108,6 +115,11 @@ static void play_item_internal(const OtvItem *item, const OtvItem *source, const
   streamIdx = item->activeStreamIdx;
   subPos = -1;
   if (streamIdx < 0 || streamIdx >= item->nstreams) streamIdx = 0;
+  if (pIsLive && item->nstreams > 1) {
+    int memIdx = stream_mem_get(&streamMem, current_channel_key(item), item->nstreams, SDL_GetTicks());
+    if (memIdx >= 0) streamIdx = memIdx;
+  }
+  recovery_reset(&recovery, pIsLive, item->nstreams, streamIdx, SDL_GetTicks());
   const char *u = (item->nstreams > 0 && item->streams[streamIdx].url[0])
     ? item->streams[streamIdx].url : item->streamUrl;
   if (!u || !*u) {
@@ -176,6 +188,7 @@ void player_play_episode(const char *seriesTitle, const OtvEpisode *ep, const ch
   numLen = 0;
   numBuf[0] = 0;
   video_set_rate(1.0f);
+  recovery_reset(&recovery, 0, 1, 0, SDL_GetTicks());
   start_stream(ep->streamUrl, 0);
   show_osd(4.0f);
   sound_quiet(1);
@@ -203,6 +216,7 @@ void player_close(void) {
   tween_set(&osdAlpha, 0.0f);
   video_unload();
   lineup_clear(&liveLineup);
+  recovery_reset(&recovery, 0, 1, 0, 0);
   sound_quiet(0);
 }
 
@@ -226,9 +240,14 @@ static void zap_channel(int delta) {
   curItem = nextItem;
   streamIdx = curItem.activeStreamIdx;
   if (streamIdx < 0 || streamIdx >= curItem.nstreams) streamIdx = 0;
+  if (curItem.nstreams > 1) {
+    int memIdx = stream_mem_get(&streamMem, current_channel_key(&curItem), curItem.nstreams, SDL_GetTicks());
+    if (memIdx >= 0) streamIdx = memIdx;
+  }
   subPos = -1;
   snprintf(curTitle, sizeof curTitle, "%s", curItem.title);
   snprintf(curSub, sizeof curSub, "%s", curItem.category);
+  recovery_reset(&recovery, 1, curItem.nstreams, streamIdx, SDL_GetTicks());
   const char *u = (curItem.nstreams > 0 && curItem.streams[streamIdx].url[0]) ? curItem.streams[streamIdx].url : curItem.streamUrl;
   start_stream(u, 1);
   show_osd(4.0f);
@@ -316,6 +335,8 @@ static void run_dock_action(int idx) {
       show_osd(4.0f);
       break;
     case 6:
+      pendingSeekSec = 0.0;
+      recovery_reset(&recovery, 0, curItem.nstreams, streamIdx, SDL_GetTicks());
       video_seek(0.0);
       video_play();
       show_osd(4.0f);
@@ -363,6 +384,7 @@ int player_key(int k) {
       if (curItem.nstreams > 1) {
         int dir = (k == K_RIGHT) ? 1 : -1;
         streamIdx = (streamIdx + dir + curItem.nstreams) % curItem.nstreams;
+        recovery_reset(&recovery, 1, curItem.nstreams, streamIdx, SDL_GetTicks());
         start_stream(curItem.streams[streamIdx].url, 1);
         char msg[64];
         snprintf(msg, sizeof msg, "Stream %d of %d", streamIdx + 1, curItem.nstreams);
@@ -476,11 +498,35 @@ void player_tick(float dt) {
 
   save_progress(0);
 
-  /* Live stream automatic failover on error */
-  if (pIsLive && video_state() == VID_ERROR && curItem.nstreams > 1 && streamIdx + 1 < curItem.nstreams) {
-    streamIdx++;
-    start_stream(curItem.streams[streamIdx].url, 1);
-    toast("Stream failed, switching backup...", 2500, "FAILOVER");
+  /* Bounded stream recovery: stall/buffering detection, reconnects, backups & stream memory */
+  {
+    uint32_t nowMs = SDL_GetTicks();
+    VidState rst = video_state();
+    int nextIdx = streamIdx;
+    RecoveryAction act = recovery_tick(&recovery, rst, video_time(), video_settling(), nowMs, &nextIdx);
+    if (act == SR_HEALTHY) {
+      if (pIsLive && curItem.nstreams > 1) {
+        stream_mem_put(&streamMem, current_channel_key(&curItem), streamIdx, nowMs);
+      }
+    } else if (act == SR_NEXT_STREAM && nextIdx >= 0 && nextIdx < curItem.nstreams && curItem.streams[nextIdx].url[0]) {
+      streamIdx = nextIdx;
+      if (!pIsLive && pendingSeekSec <= 0.0 && recovery.lastGoodVodPos >= 1.0) {
+        pendingSeekSec = recovery.lastGoodVodPos;
+      }
+      start_stream(curItem.streams[streamIdx].url, pIsLive);
+      toast(rst == VID_ERROR ? "Stream failed, switching backup..." : "Stream stalled, switching backup...", 2500, "FAILOVER");
+    } else if (act == SR_RECONNECT && curUrl[0]) {
+      if (!pIsLive && pendingSeekSec <= 0.0 && recovery.lastGoodVodPos >= 1.0) {
+        pendingSeekSec = recovery.lastGoodVodPos;
+      }
+      start_stream(curUrl, pIsLive);
+      toast(pIsLive ? "Stream stalled, reconnecting..." : "Reconnecting playback...", 2500, "RETRY");
+    } else if (act == SR_EXHAUSTED) {
+      if (pIsLive && curItem.nstreams > 1) {
+        stream_mem_drop(&streamMem, current_channel_key(&curItem));
+      }
+      toast(pIsLive ? "Stream unavailable — try another channel" : "Playback stalled — press OK for VLC", 3500, "ERROR");
+    }
   }
 
   /* Auto-tune channel number buffer */

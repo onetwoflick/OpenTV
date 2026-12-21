@@ -145,6 +145,15 @@ add_library(main SHARED
     ${PLAT_SRCS}
 )
 
+# Restrict Beta version changes to update.c instead of rebuilding every dependency.
+set(BETA_METADATA "${OPENTV_ROOT}/pkg/appinfo-beta.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BETA_METADATA}")
+file(READ "${BETA_METADATA}" BETA_JSON)
+string(JSON BETA_NAME GET "${BETA_JSON}" version)
+string(JSON BETA_CODE GET "${BETA_JSON}" versionCode)
+set_property(SOURCE "${OPENTV_ROOT}/src/core/update.c" APPEND PROPERTY
+    COMPILE_DEFINITIONS "OTV_BETA_NAME=${BETA_NAME}" "OTV_BETA_CODE=${BETA_CODE}")
+
 target_include_directories(main PRIVATE
     "${OPENTV_ROOT}/src"
     "${DEPS_ROOT}/SDL2-2.30.12/include"

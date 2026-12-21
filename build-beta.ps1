@@ -36,6 +36,7 @@ try {
         channel = $track
         releaseNotes = $info.releaseNotes
         file = $apkName
+        apkUrl = if ($track -eq 'beta') { "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/$apkName" } else { $null }
         sha256 = (Get-FileHash $apk).Hash.ToLowerInvariant()
     } | ConvertTo-Json | Set-Content "$out/version-$track.json" -Encoding utf8
     Get-Content "$out/version-$track.json"

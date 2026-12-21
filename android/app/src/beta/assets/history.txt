@@ -1,3 +1,6 @@
+3.2.12-beta.7  ·  137
+Check GitHub at startup or press OK on Software Update.
+
 3.2.12-beta.6  ·  135
 One press checks for updates. Hold OK for advanced options.
 

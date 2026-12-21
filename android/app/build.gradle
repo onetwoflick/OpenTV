@@ -51,7 +51,7 @@ android {
             versionCode betaInfo.versionCode as int
             externalNativeBuild {
                 cmake {
-                    cFlags '-DOTV_BETA=1', "-DOTV_BETA_NAME=${betaInfo.version}", "-DOTV_BETA_CODE=${betaInfo.versionCode}"
+                    cFlags '-DOTV_BETA=1'
                 }
             }
         }

@@ -7,6 +7,7 @@ void player_play_indexed(const OtvItem *item, const OtvItem *source, const int *
 void player_play_item(const OtvItem *item, const OtvItem *lineup, int lineupCount, int lineupIdx);
 void player_play_item_at(const OtvItem *item, const OtvItem *lineup, int lineupCount, int lineupIdx, double startSec);
 void player_play_episode(const char *seriesTitle, const OtvEpisode *ep, const char *posterUrl);
+void player_play_episode_list(const char *seriesTitle, const OtvEpisode *eps, int count, int idx, const char *posterUrl);
 void player_close(void);
 void player_checkpoint(void);
 

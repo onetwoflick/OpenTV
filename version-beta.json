@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 144,
-  "versionName": "3.2.12-beta.13",
+  "versionCode": 146,
+  "versionName": "3.2.12-beta.14",
   "channel": "beta",
-  "releaseNotes": "Interactive Audio and Subtitle track panels with readable languages, codecs, channels, selected checkmarks, forced subtitle badges, unsupported-audio warnings and live subtitle size/position/style controls. Preserves audio re-sync.",
+  "releaseNotes": "Player UX upgrade: refined timeline with time remaining and seek badge, accelerated seeking (10s to 2m), Playback Info overlay, next-episode countdown for series, optional sleep timer (15-90 min), plus much faster All Series loading (1 request + fast index sorting).",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "a58a6f85cd08434081f3d4da5e04b07341cc5756005265a948580e89f880e4b5"
+  "sha256": "32666eda10c90729bbe1ce797e1eae5fc5dbba27b20dd4efdc4159c509cc8adf"
 }

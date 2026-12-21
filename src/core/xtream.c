@@ -387,11 +387,56 @@ static int cmp_series_newest(const void *a, const void *b) {
   return 0;
 }
 
-static const char *find_cat_name(const FetchCtx *ctx, const char *catId) {
+static const char *find_cat_name_exact(const FetchCtx *ctx, const char *catId) {
+  if (!catId || !*catId) return NULL;
   for (int i = 0; i < ctx->ncats; i++) {
     if (!strcmp(ctx->cats[i].id, catId)) return ctx->cats[i].name;
   }
+  return NULL;
+}
+
+static const char *find_cat_name(const FetchCtx *ctx, const char *catId) {
+  const char *exact = find_cat_name_exact(ctx, catId);
+  if (exact) return exact;
   return ctx->ncats > 0 ? ctx->cats[0].name : "General";
+}
+
+/* In-place cycle permutation so sorting thousands of ~6.7 KB OtvItem structs only allocates 4 B/item. */
+static const OtvItem *g_sortItems = NULL;
+static int cmp_idx_vod_newest(const void *a, const void *b) {
+  return cmp_vod_newest(&g_sortItems[*(const int *)a], &g_sortItems[*(const int *)b]);
+}
+static int cmp_idx_series_newest(const void *a, const void *b) {
+  return cmp_series_newest(&g_sortItems[*(const int *)a], &g_sortItems[*(const int *)b]);
+}
+static void sort_items_fast(OtvItem *items, int n, int isSeries) {
+  if (!items || n <= 1) return;
+  int *order = malloc((size_t)n * sizeof(int));
+  unsigned char *done = calloc((size_t)n, 1);
+  if (!order || !done) {
+    free(order); free(done);
+    qsort(items, (size_t)n, sizeof(OtvItem), isSeries ? cmp_series_newest : cmp_vod_newest);
+    return;
+  }
+  for (int i = 0; i < n; i++) order[i] = i;
+  g_sortItems = items;
+  qsort(order, (size_t)n, sizeof(int), isSeries ? cmp_idx_series_newest : cmp_idx_vod_newest);
+  g_sortItems = NULL;
+  OtvItem tmp;
+  for (int i = 0; i < n; i++) {
+    if (done[i] || order[i] == i) { done[i] = 1; continue; }
+    int cur = i;
+    tmp = items[i];
+    for (;;) {
+      int next = order[cur];
+      done[cur] = 1;
+      if (next == i) { items[cur] = tmp; break; }
+      items[cur] = items[next];
+      cur = next;
+    }
+  }
+  free(order);
+  free(done);
 }
 
 static void parse_streams_array(FetchCtx *ctx, const cJSON *arr) {
@@ -429,7 +474,13 @@ static void parse_streams_array(FetchCtx *ctx, const cJSON *arr) {
     if (!it.title[0]) snprintf(it.title, sizeof it.title, "%s", raw);
 
     const char *catId = js_str(st, "category_id", "");
-    const char *catName = find_cat_name(ctx, catId);
+    const char *catName = NULL;
+    if (ctx->kind == 2 && !strcmp(ctx->section, "all")) {
+      catName = find_cat_name_exact(ctx, catId);
+      if (!catName) continue; /* skip excluded/foreign categories in single-request All Series */
+    } else {
+      catName = find_cat_name(ctx, catId);
+    }
     if (ctx->kind == 0 && !strcmp(ctx->section, "malayalam")) {
       snprintf(it.category, sizeof it.category, "Malayalam %s", malSubcat);
     } else {
@@ -496,10 +547,8 @@ static void on_streams_part(int st, const unsigned char *body, size_t len, void 
   }
   ctx->pending--;
   if (ctx->pending <= 0) {
-    if (ctx->kind == 1 && ctx->out.count > 1) {
-      qsort(ctx->out.items, (size_t)ctx->out.count, sizeof(OtvItem), cmp_vod_newest);
-    } else if (ctx->kind == 2 && ctx->out.count > 1) {
-      qsort(ctx->out.items, (size_t)ctx->out.count, sizeof(OtvItem), cmp_series_newest);
+    if ((ctx->kind == 1 || ctx->kind == 2) && ctx->out.count > 1) {
+      sort_items_fast(ctx->out.items, ctx->out.count, ctx->kind == 2);
     }
     if (ctx->cb) ctx->cb(1, NULL, &ctx->out, ctx->ud);
     else otv_itemlist_free(&ctx->out);
@@ -555,6 +604,16 @@ static void on_categories(int st, const unsigned char *body, size_t len, void *u
   url_encode(ctx->cfg.username, eu, sizeof eu);
   url_encode(ctx->cfg.password, ep, sizeof ep);
   const char *act = (ctx->kind == 0) ? "get_live_streams" : (ctx->kind == 1) ? "get_vod_streams" : "get_series";
+
+  /* Fast path for All Series: fetch full series list in 1 request instead of up to 64 parallel category calls. */
+  if (ctx->kind == 2 && !strcmp(ctx->section, "all")) {
+    char url[1024];
+    ctx->pending = 1;
+    snprintf(url, sizeof url, "%s/player_api.php?username=%s&password=%s&action=get_series",
+             ctx->cfg.serverUrl, eu, ep);
+    net_get_timeout(url, 20000, on_streams_part, ctx);
+    return;
+  }
 
   ctx->pending = ctx->ncats;
   for (int i = 0; i < ctx->ncats; i++) {

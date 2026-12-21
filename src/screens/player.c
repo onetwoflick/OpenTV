@@ -5,6 +5,7 @@
 #include "core/lineup.h"
 #include "core/stream_recovery.h"
 #include "core/track_panel.h"
+#include "core/player_ux.h"
 #include <SDL2/SDL.h>
 #include "core/keys.h"
 #include "core/store.h"
@@ -35,11 +36,24 @@ static Tween osdAlpha;
 static double osdHideAt = 0;
 static int osdVisible = 0;
 static int osdRow = 0; /* 0 = seekbar/live, 1 = VOD action dock */
-static int panelMode = 0; /* 0 = none, 1 = Audio, 2 = Subtitles */
+static int panelMode = 0; /* 0 = none, 1 = Audio, 2 = Subtitles, 3 = Playback Info */
 static int panelIdx = 0;
 static int panelScroll = 0;
 static VidTrack panelTracks[16];
 static int panelTrackCount = 0;
+static SeekAccel seekAccel;
+static double seekBadgeUntil = 0;
+static char seekBadgeTxt[24];
+static SleepTimer sleepTimer;
+static NextEpPrompt nextEp;
+static int nextEpRemain = 0;
+static OtvEpisode *seasonEps = NULL;
+static int seasonEpCount = 0;
+static int seasonEpIdx = 0;
+static char curSeriesTitle[256];
+static char curSeriesPoster[512];
+
+static void clear_season_eps(void) { free(seasonEps); seasonEps = NULL; seasonEpCount = 0; seasonEpIdx = 0; curSeriesTitle[0] = 0; curSeriesPoster[0] = 0; }
 static int dockIdx = 1; /* 1 = Play/Pause default */
 
 /* Direct channel number entry */
@@ -53,8 +67,8 @@ static int speedIdx = 2;
 static int aspectMode = 0;
 static const char *ASPECT_NAMES[3] = { "Auto", "16:9 Fill", "Zoom" };
 
-static const char *DOCK_LABELS[8] = {
-  "-10s", "Pause", "+10s", "1.0x", "Audio", "Subtitles", "Restart", "Open in VLC"
+static const char *DOCK_LABELS[10] = {
+  "-10s", "Pause", "+10s", "1.0x", "Audio", "Subs", "Info", "Sleep", "Restart", "VLC"
 };
 
 static void show_osd(float seconds) {
@@ -112,6 +126,10 @@ static void play_item_internal(const OtvItem *item, const OtvItem *source, const
   snprintf(curTitle, sizeof curTitle, "%s", item->title[0] ? item->title : "OpenTV");
   snprintf(curSub, sizeof curSub, "%s", item->category);
 
+  clear_season_eps();
+  pux_seek_reset(&seekAccel);
+  pux_next_ep_reset(&nextEp);
+  nextEpRemain = 0;
   if (pIsLive && source && count > 0) {
     lineup_build(&liveLineup, source, indices, count, idx);
   } else {
@@ -167,27 +185,26 @@ void player_play_item_at(const OtvItem *item, const OtvItem *lineup, int lineupC
   player_play_item(item, lineup, lineupCount, lineupIdx);
 }
 
-void player_play_episode(const char *seriesTitle, const OtvEpisode *ep, const char *posterUrl) {
-  (void)posterUrl;
-  if (!ep || !ep->streamUrl[0]) {
-    toast("Missing episode URL", 2500, "ERROR");
-    return;
-  }
+static void start_episode_at_idx(void) {
+  if (!seasonEps || seasonEpIdx < 0 || seasonEpIdx >= seasonEpCount) return;
+  const OtvEpisode *ep = &seasonEps[seasonEpIdx];
+  if (!ep->streamUrl[0]) { toast("Missing episode URL", 2500, "ERROR"); return; }
   memset(&curItem, 0, sizeof curItem);
   curItem.isSeries = 1;
   snprintf(curItem.title, sizeof curItem.title, "%s - S%02dE%02d",
-           seriesTitle ? seriesTitle : "Series", ep->season, ep->epNum);
-  if (posterUrl) snprintf(curItem.logo, sizeof curItem.logo, "%s", posterUrl);
+           curSeriesTitle[0] ? curSeriesTitle : "Series", ep->season, ep->epNum);
+  if (curSeriesPoster[0]) snprintf(curItem.logo, sizeof curItem.logo, "%s", curSeriesPoster);
   snprintf(curItem.streamUrl, sizeof curItem.streamUrl, "%s", ep->streamUrl);
   pendingSeekSec = 0.0;
   pIsLive = 0;
   lineup_clear(&liveLineup);
   streamIdx = 0;
   subPos = -1;
-
-  snprintf(curTitle, sizeof curTitle, "%s", seriesTitle ? seriesTitle : "Series");
+  pux_seek_reset(&seekAccel);
+  pux_next_ep_reset(&nextEp);
+  nextEpRemain = 0;
+  snprintf(curTitle, sizeof curTitle, "%s", curSeriesTitle[0] ? curSeriesTitle : "Series");
   snprintf(curSub, sizeof curSub, "S%02d E%02d - %s", ep->season, ep->epNum, ep->title);
-
   pOpen = 1;
   panelMode = 0;
   osdRow = 0;
@@ -202,6 +219,30 @@ void player_play_episode(const char *seriesTitle, const OtvEpisode *ep, const ch
   sound_quiet(1);
 }
 
+void player_play_episode_list(const char *seriesTitle, const OtvEpisode *eps, int count, int idx, const char *posterUrl) {
+  if (!eps || count <= 0 || idx < 0 || idx >= count || !eps[idx].streamUrl[0]) {
+    toast("Missing episode URL", 2500, "ERROR");
+    return;
+  }
+  clear_season_eps();
+  OtvEpisode *copy = malloc((size_t)count * sizeof(OtvEpisode));
+  if (!copy) {
+    toast("Out of memory", 2500, "ERROR");
+    return;
+  }
+  memcpy(copy, eps, (size_t)count * sizeof(OtvEpisode));
+  seasonEps = copy;
+  seasonEpCount = count;
+  seasonEpIdx = idx;
+  snprintf(curSeriesTitle, sizeof curSeriesTitle, "%s", seriesTitle ? seriesTitle : "Series");
+  snprintf(curSeriesPoster, sizeof curSeriesPoster, "%s", posterUrl ? posterUrl : "");
+  start_episode_at_idx();
+}
+
+void player_play_episode(const char *seriesTitle, const OtvEpisode *ep, const char *posterUrl) {
+  if (!ep) return;
+  player_play_episode_list(seriesTitle, ep, 1, 0, posterUrl);
+}
 static void save_progress(int force) {
   if (!pOpen || pIsLive || pendingSeekSec > 0.0) return;
   double pos = video_time(), dur = video_duration();
@@ -226,11 +267,16 @@ void player_close(void) {
   video_unload();
   lineup_clear(&liveLineup);
   recovery_reset(&recovery, 0, 1, 0, 0);
+  clear_season_eps();
+  pux_seek_reset(&seekAccel);
+  pux_next_ep_reset(&nextEp);
+  pux_sleep_set(&sleepTimer, 0, 0);
+  nextEpRemain = 0;
   sound_quiet(0);
 }
 
 int player_is_open(void) { return pOpen; }
-int player_is_idle(void) { return pOpen && panelMode == 0 && !osdVisible && osdAlpha.v < 0.01f && video_state() == VID_PLAYING; }
+int player_is_idle(void) { return pOpen && panelMode == 0 && !nextEp.active && !osdVisible && osdAlpha.v < 0.01f && video_state() == VID_PLAYING; }
 int player_open(void) { return pOpen; }
 int player_is_live_transparent(void) { return pOpen; }
 
@@ -325,6 +371,7 @@ static int panel_key(int k) {
     sound_play(SND_TAB);
     return 1;
   }
+  if (panelMode == 3) { if (k == K_BACK || k == K_OK || k == K_INFO) { panelMode = 0; show_osd(4.0f); sound_play(SND_TAB); } return 1; }
   if (total <= 0) { panelMode = 0; return 1; }
   if (k == K_UP) {
     panelIdx = (panelIdx - 1 + total) % total;
@@ -386,7 +433,63 @@ static int panel_key(int k) {
   return 1;
 }
 
+static void draw_info_panel(void) {
+  float pw = 480.0f, ph = 292.0f;
+  float px = 64.0f, py = 64.0f;
+  glass_draw(px, py, pw, ph, 22.0f, 0.94f, 1, 0, NULL);
+  text_draw("Playback Info", px + 28.0f, py + 24.0f, 24, 700, ACC, 0, 0, ALIGN_LEFT);
+  text_draw("Back to close", px + pw - 28.0f, py + 29.0f, 15, 500, RGBA(148, 163, 184, 210), 0, 0, ALIGN_RIGHT);
+
+  int vw = video_width(), vh = video_height();
+  double fps = video_fps();
+  char hdr[48] = "";
+  video_hdr(hdr, sizeof hdr);
+  double bufAhead = video_buffered_end() - video_time();
+  if (bufAhead < 0) bufAhead = 0;
+
+  char vRes[64] = "Unknown";
+  if (vw > 0 && vh > 0) snprintf(vRes, sizeof vRes, "%dx%d", vw, vh);
+  char vFps[32] = "Unknown";
+  if (fps > 1.0) snprintf(vFps, sizeof vFps, "%.2f fps", fps);
+  char vBuf[32];
+  snprintf(vBuf, sizeof vBuf, "+%.0fs ahead", bufAhead);
+  char vSpd[32];
+  snprintf(vSpd, sizeof vSpd, "%.2gx", SPEEDS[speedIdx]);
+  char vSlp[32] = "Off";
+  int srem = pux_sleep_remaining_sec(&sleepTimer, SDL_GetTicks());
+  if (srem > 0) snprintf(vSlp, sizeof vSlp, "%d:%02d left", srem / 60, srem % 60);
+
+  const char *keys[5] = { "Resolution", "Frame Rate", "HDR / Color", "Buffer Ahead", "Speed / Sleep" };
+  char vCombined[64];
+  snprintf(vCombined, sizeof vCombined, "%s   ·   %s", vSpd, vSlp);
+  const char *vals[5] = { vRes, vFps, hdr[0] ? hdr : "SDR", vBuf, vCombined };
+  for (int i = 0; i < 5; i++) {
+    float ry = py + 76.0f + i * 38.0f;
+    text_draw(keys[i], px + 28.0f, ry, 18, 500, RGBA(148, 163, 184, 225), 0, 0, ALIGN_LEFT);
+    text_draw(vals[i], px + pw - 28.0f, ry, 18, 700, RGB(241, 245, 249), 0, 0, ALIGN_RIGHT);
+  }
+}
+
+static void draw_next_ep_card(void) {
+  if (!nextEp.active || !seasonEps || seasonEpIdx + 1 >= seasonEpCount) return;
+  const OtvEpisode *nx = &seasonEps[seasonEpIdx + 1];
+  float cw = 480.0f, ch = 152.0f;
+  float cx = SB_W - cw - 64.0f, cy = SB_H - ch - 290.0f;
+  glass_draw(cx, cy, cw, ch, 20.0f, 0.95f, 1, 0, NULL);
+  char hdr[64];
+  snprintf(hdr, sizeof hdr, "UP NEXT   ·   S%02d E%02d", nx->season, nx->epNum);
+  text_draw(hdr, cx + 26.0f, cy + 20.0f, 16, 800, ACC, 0, 0, ALIGN_LEFT);
+  text_draw(nx->title[0] ? nx->title : "Next Episode", cx + 26.0f, cy + 48.0f, 22, 700, RGB(255, 255, 255), 0, cw - 52.0f, ALIGN_LEFT);
+  char sub[64];
+  snprintf(sub, sizeof sub, "Playing in %ds   ·   OK: Play   ·   Back: Cancel", nextEpRemain);
+  text_draw(sub, cx + 26.0f, cy + 92.0f, 16, 600, RGBA(203, 213, 225, 230), 0, cw - 52.0f, ALIGN_LEFT);
+  float pct = clampf(1.0f - (float)nextEpRemain / 10.0f, 0.0f, 1.0f);
+  gfx_rrect(cx + 26.0f, cy + 124.0f, cw - 52.0f, 6.0f, 3.0f, RGBA(255, 255, 255, 36));
+  gfx_rrect(cx + 26.0f, cy + 124.0f, (cw - 52.0f) * pct, 6.0f, 3.0f, ACC);
+}
+
 static void draw_track_panel(void) {
+  if (panelMode == 3) { draw_info_panel(); return; }
   if (panelMode == 0) return;
   int total = panel_row_count();
   if (total <= 0) return;
@@ -494,18 +597,33 @@ static void run_dock_action(int idx) {
       open_subs_panel();
       break;
     case 6:
+      panelMode = (panelMode == 3) ? 0 : 3;
+      show_osd(10.0f);
+      break;
+    case 7: {
+      int nm = pux_sleep_next_minutes(sleepTimer.minutes);
+      pux_sleep_set(&sleepTimer, nm, SDL_GetTicks());
+      char msg[64];
+      if (nm > 0) snprintf(msg, sizeof msg, "Sleep timer: %d min", nm);
+      else snprintf(msg, sizeof msg, "Sleep timer: Off");
+      toast(msg, 2200, "SLEEP");
+      show_osd(4.5f);
+      break;
+    }
+    case 8:
       pendingSeekSec = 0.0;
+      pux_seek_reset(&seekAccel);
+      pux_next_ep_reset(&nextEp);
       recovery_reset(&recovery, 0, curItem.nstreams, streamIdx, SDL_GetTicks());
       video_seek(0.0);
       video_play();
       show_osd(4.0f);
       toast("Restarted", 1800, "VOD");
       break;
-    case 7:
+    case 9:
       plat_play_external(curUrl, curTitle);
       player_close();
-      break;
-    default:
+      break;    default:
       break;
   }
   sound_play(SND_TOGGLE);
@@ -526,6 +644,11 @@ int player_key(int k) {
   if (panelMode != 0) return panel_key(k);
 
   if (k == K_BACK) {
+    if (nextEp.active) {
+      pux_next_ep_dismiss(&nextEp);
+      sound_play(SND_TAB);
+      return 1;
+    }
     if (!pIsLive && osdVisible && osdRow == 1) {
       osdRow = 0;
       hide_osd();
@@ -598,7 +721,7 @@ int player_key(int k) {
       return 1;
     }
     if (k == K_RIGHT) {
-      if (dockIdx < 7) dockIdx++;
+      if (dockIdx < 9) dockIdx++;
       show_osd(5.0f);
       sound_focus();
       return 1;
@@ -623,18 +746,27 @@ int player_key(int k) {
     sound_focus();
     return 1;
   }
-  if (k == K_LEFT) {
-    double t = video_time();
-    video_seek(t > 10.0 ? t - 10.0 : 0.0);
-    show_osd(4.0f);
-    return 1;
-  }
-  if (k == K_RIGHT) {
-    video_seek(video_time() + 10.0);
+  if (k == K_LEFT || k == K_RIGHT) {
+    int dir = (k == K_LEFT) ? -1 : 1;
+    int stepSec = 0;
+    double target = pux_seek_compute(&seekAccel, dir, video_time(), video_duration(), SDL_GetTicks(), &stepSec);
+    video_seek(target);
+    if (stepSec >= 60 || stepSec <= -60) {
+      snprintf(seekBadgeTxt, sizeof seekBadgeTxt, "%s%dm", stepSec > 0 ? "+" : "-", (stepSec > 0 ? stepSec : -stepSec) / 60);
+    } else {
+      snprintf(seekBadgeTxt, sizeof seekBadgeTxt, "%s%ds", stepSec > 0 ? "+" : "", stepSec);
+    }
+    seekBadgeUntil = app_now() + 1.2;
     show_osd(4.0f);
     return 1;
   }
   if (k == K_OK) {
+    if (nextEp.active && seasonEps && seasonEpIdx + 1 < seasonEpCount) {
+      seasonEpIdx++;
+      start_episode_at_idx();
+      sound_play(SND_PLAY);
+      return 1;
+    }
     if (!osdVisible) {
       show_osd(4.5f);
     } else {
@@ -657,6 +789,24 @@ void player_tick(float dt) {
   }
 
   save_progress(0);
+
+  /* Optional sleep timer expiration */
+  if (pux_sleep_tick(&sleepTimer, SDL_GetTicks())) {
+    toast("Sleep timer ended", 3000, "SLEEP");
+    player_close();
+    return;
+  }
+
+  /* Next episode countdown for series */
+  if (!pIsLive && seasonEps && seasonEpIdx + 1 < seasonEpCount) {
+    VidState nst = video_state();
+    if (pux_next_ep_tick(&nextEp, 1, 0, nst == VID_PAUSED, nst == VID_ENDED,
+                         video_time(), video_duration(), SDL_GetTicks(), &nextEpRemain)) {
+      seasonEpIdx++;
+      start_episode_at_idx();
+      return;
+    }
+  }
 
   /* Bounded stream recovery: stall/buffering detection, reconnects, backups & stream memory */
   {
@@ -731,6 +881,7 @@ void player_draw(void) {
               18, 500, RGBA(203, 213, 225, 220), 0, 0, ALIGN_CENTER);
   }
 
+  draw_next_ep_card();
   if (panelMode != 0) { draw_track_panel(); return; }
   float a = osdAlpha.v;
   if (a < 0.01f) return;
@@ -806,27 +957,48 @@ void player_draw(void) {
       }
     }
 
-    char tPos[32], tDur[32];
+    if (seekBadgeTxt[0] && app_now() < seekBadgeUntil) {
+      float sbx = bx + (dur > 0.5 ? bw * clampf((float)(pos / dur), 0.04f, 0.96f) : bw * 0.5f);
+      float sbw = text_width(seekBadgeTxt, 18, 800, 0) + 26.0f;
+      gfx_rrect(sbx - sbw * 0.5f, by - 40.0f, sbw, 30.0f, 10.0f, ACC);
+      text_draw(seekBadgeTxt, sbx, by - 34.0f, 18, 800, RGB(10, 14, 24), 0, 0, ALIGN_CENTER);
+    }
+
+    char tPos[32], tDur[48];
     fmt_time(pos, tPos, sizeof tPos);
-    fmt_time(dur, tDur, sizeof tDur);
+    if (dur > 0.5 && pos >= 0.0 && pos <= dur) {
+      char tRem[32], tTot[32];
+      fmt_time(dur - pos, tRem, sizeof tRem);
+      fmt_time(dur, tTot, sizeof tTot);
+      snprintf(tDur, sizeof tDur, "-%s   ·   %s", tRem, tTot);
+    } else {
+      fmt_time(dur, tDur, sizeof tDur);
+    }
     text_draw(tPos, bx, by + 18.0f, 18, 600, RGB(226, 232, 240), 0, 0, ALIGN_LEFT);
     text_draw(tDur, bx + bw, by + 18.0f, 18, 600, RGBA(148, 163, 184, 220), 0, 0, ALIGN_RIGHT);
 
-    /* Action Dock (8 buttons) */
-    char spdLbl[16];
+    /* Action Dock (10 compact buttons) */
+    char spdLbl[16], slpLbl[20];
     snprintf(spdLbl, sizeof spdLbl, "%.2gx", SPEEDS[speedIdx]);
-    const char *lbls[8];
-    for (int i = 0; i < 8; i++) lbls[i] = DOCK_LABELS[i];
+    if (sleepTimer.active) {
+      int remM = (pux_sleep_remaining_sec(&sleepTimer, SDL_GetTicks()) + 59) / 60;
+      snprintf(slpLbl, sizeof slpLbl, "Sleep %dm", remM);
+    } else {
+      snprintf(slpLbl, sizeof slpLbl, "Sleep");
+    }
+    const char *lbls[10];
+    for (int i = 0; i < 10; i++) lbls[i] = DOCK_LABELS[i];
     lbls[1] = (st == VID_PAUSED) ? "Play" : "Pause";
     lbls[3] = spdLbl;
+    lbls[7] = slpLbl;
 
     float btnY = hy + 162.0f;
     float btnH = 54.0f;
     float curX = hx + 36.0f;
-    for (int i = 0; i < 8; i++) {
-      float tw = text_width(lbls[i], 20, 600, 0);
-      float btnW = tw + 46.0f;
-      if (i == 7) curX = hx + hw - 36.0f - btnW; /* Pin Open in VLC cleanly on right */
+    for (int i = 0; i < 10; i++) {
+      float tw = text_width(lbls[i], 19, 600, 0);
+      float btnW = tw + 38.0f;
+      if (i == 9) curX = hx + hw - 36.0f - btnW; /* Pin VLC cleanly on right */
       int foc = (osdRow == 1 && dockIdx == i);
       if (foc) {
         gfx_rrect(curX, btnY, btnW, btnH, 14.0f, ACC);

@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.12-beta.11",
-  "versionCode": 142,
-  "releaseNotes": "Smart stream recovery: detects prolonged loading, buffering stalls and frozen VOD playback, retries with backoff, switches backups automatically, remembers the last working stream, and preserves VOD resume position.",
+  "version": "3.2.12-beta.12",
+  "versionCode": 143,
+  "releaseNotes": "Separate IMDb and TMDB rating badges on movie and series detail screens, matched by IMDb ID with progressive loading, 24h caching, numeric/string parsing and an optional Poster Rating Badges toggle in Settings.",
   "title": "OpenTV Beta"
 }

@@ -83,13 +83,15 @@ static void detail_enter(const void *params) {
   epScrollY = 0.0f;
   epTargetScrollY = 0.0f;
 
+  int yr = atoi(curItem.releaseDate);
+  const char *lang = (strstr(curItem.category, "MALAYALAM") || strstr(curItem.category, "Malayalam")) ? "ml" : "";
   if (curItem.isSeries) {
     loadingSeries = 1;
+    loadingTmdb = 1;
     xtream_fetch_series_info(curItem.seriesId, on_series_loaded, (void *)(uintptr_t)detailGen);
+    tmdb_fetch_series(curItem.title, yr, lang, on_tmdb_loaded, (void *)(uintptr_t)detailGen);
   } else {
     loadingTmdb = 1;
-    int yr = atoi(curItem.releaseDate);
-    const char *lang = (strstr(curItem.category, "MALAYALAM") || strstr(curItem.category, "Malayalam")) ? "ml" : "";
     tmdb_fetch_movie(curItem.title, yr, lang, on_tmdb_loaded, (void *)(uintptr_t)detailGen);
   }
 }
@@ -226,18 +228,45 @@ static void detail_draw(void) {
   const char *title = (hasTmdb && tmdbDet.title[0]) ? tmdbDet.title : curItem.title;
   text_draw(title, ix, 150.0f, 46, 800, RGB(255, 255, 255), 0, iw, ALIGN_LEFT);
 
+  /* Separate, clearly labeled IMDb / TMDB score pills + clean metadata line */
+  float mx = ix;
+  if (hasTmdb && tmdbDet.imdbRating[0]) {
+    char pill[32];
+    snprintf(pill, sizeof pill, "IMDb %s", tmdbDet.imdbRating);
+    float pw = text_width(pill, 19, 800, 0) + 26.0f;
+    gfx_rrect(mx, 208.0f, pw, 36.0f, 10.0f, RGBA(245, 197, 24, 48));
+    gfx_ring(mx, 208.0f, pw, 36.0f, 10.0f, 1.5f, RGB(245, 197, 24));
+    text_draw(pill, mx + pw * 0.5f, 215.0f, 19, 800, RGB(245, 197, 24), 0, 0, ALIGN_CENTER);
+    mx += pw + 12.0f;
+  }
+  if (hasTmdb && tmdbDet.tmdbRating[0]) {
+    char pill[32];
+    snprintf(pill, sizeof pill, "TMDB %s", tmdbDet.tmdbRating);
+    float pw = text_width(pill, 19, 800, 0) + 26.0f;
+    gfx_rrect(mx, 208.0f, pw, 36.0f, 10.0f, RGBA(56, 189, 248, 42));
+    gfx_ring(mx, 208.0f, pw, 36.0f, 10.0f, 1.5f, ACC);
+    text_draw(pill, mx + pw * 0.5f, 215.0f, 19, 800, ACC, 0, 0, ALIGN_CENTER);
+    mx += pw + 12.0f;
+  }
+
   char meta[256] = "";
   if (hasTmdb) {
-    snprintf(meta, sizeof meta, "%d   |   ★ %s   |   %s   |   %s",
-             tmdbDet.year > 0 ? tmdbDet.year : 2025,
-             tmdbDet.rating[0] ? tmdbDet.rating : "N/A",
-             tmdbDet.runtime[0] ? tmdbDet.runtime : "",
-             tmdbDet.genres);
+    if (tmdbDet.year > 0) snprintf(meta, sizeof meta, "%d", tmdbDet.year);
+    if (tmdbDet.runtime[0]) {
+      if (meta[0]) strncat(meta, "   |   ", sizeof meta - strlen(meta) - 1);
+      strncat(meta, tmdbDet.runtime, sizeof meta - strlen(meta) - 1);
+    }
+    if (tmdbDet.genres[0]) {
+      if (meta[0]) strncat(meta, "   |   ", sizeof meta - strlen(meta) - 1);
+      strncat(meta, tmdbDet.genres, sizeof meta - strlen(meta) - 1);
+    }
   } else {
     snprintf(meta, sizeof meta, "%s%s%s", curItem.category,
              curItem.releaseDate[0] ? "   |   " : "", curItem.releaseDate);
   }
-  text_draw(meta, ix, 214.0f, 21, 600, ACC, 0, iw, ALIGN_LEFT);
+  if (meta[0]) {
+    text_draw(meta, mx, 215.0f, 21, 600, RGBA(203, 213, 225, 235), 0, iw - (mx - ix), ALIGN_LEFT);
+  }
 
   const char *plot = (hasTmdb && tmdbDet.overview[0]) ? tmdbDet.overview
                    : (hasSerInfo && serInfo.plot[0]) ? serInfo.plot

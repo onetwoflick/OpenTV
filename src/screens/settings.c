@@ -23,7 +23,7 @@ static int colIdx = 0;        /* 0=IPTV Account, 1=Playback & Updates */
 static int rowLeft = 0;       /* 0=url, 1=user, 2=pass, 3=Connect, 4=Disconnect */
 #ifdef OTV_BETA
 /* All rows fit on screen. The local Beta has no channel switch. */
-enum { FIRST_RIGHT = -1, LAST_RIGHT = 5, VISIBLE_RIGHT = 7, QR_OFFSET = 192 };
+enum { FIRST_RIGHT = -1, LAST_RIGHT = 6, VISIBLE_RIGHT = 7, QR_OFFSET = 192 };
 #else
 enum { FIRST_RIGHT = 0, LAST_RIGHT = 7, VISIBLE_RIGHT = 4, QR_OFFSET = 0 };
 #endif
@@ -279,7 +279,8 @@ static int settings_key(int k) {
         sound_play(SND_TOGGLE);
       } else if (rowRight == 6) {
 #ifdef OTV_BETA
-        update_check(1);
+        store_set("poster_badges", strcmp(store_get("poster_badges", "off"), "on") == 0 ? "off" : "on");
+        sound_play(SND_TOGGLE);
 #else
         const char *ch = update_channel();
         update_set_channel(strcmp(ch, "beta") == 0 ? "stable" : "beta");
@@ -380,7 +381,7 @@ static void settings_draw(void) {
   const char *styRaw = store_get("sub_style", "white_outline");
   const char *styVal = strcmp(styRaw, "yellow_outline") == 0 ? "Yellow / Outline" : (strcmp(styRaw, "white_box") == 0 ? "White / Soft Box" : "White / Outline");
 #ifdef OTV_BETA
-  const char *updCh = "Beta (local)";
+  const char *updCh = strcmp(store_get("poster_badges", "off"), "on") == 0 ? "On (Cached)" : "Off";
 #else
   const char *updCh = strcmp(update_channel(), "beta") == 0 ? "Beta (v3-native)" : "Stable (main)";
 #endif
@@ -400,7 +401,11 @@ static void settings_draw(void) {
     "Subtitle Size",
     "Subtitle Position",
     "Subtitle Style",
+#ifdef OTV_BETA
+    "Poster Rating Badges",
+#else
     "Auto-Update Channel",
+#endif
     "Software Update"
   };
   const char *rVals[8] = { defPl, dtsVal, bufVal, szVal, posVal, styVal, updCh, updAct };

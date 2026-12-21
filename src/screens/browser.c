@@ -3,6 +3,9 @@
 #include "core/app.h"
 #include "core/keys.h"
 #include "core/m3u.h"
+#include "core/ratings.h"
+#include "core/store.h"
+#include "core/tmdb.h"
 #include "core/xtream.h"
 #include "ui/gfx.h"
 #include "ui/glass.h"
@@ -389,6 +392,19 @@ static void browser_draw(void) {
             }
           }
           if (focused) gfx_ring_out(x, y, cw, imgH, 16.0f, 4.0f, ACC);
+          if (strcmp(store_get("poster_badges", "off"), "on") == 0) {
+            char bTxt[32];
+            int bSrc = tmdb_cached_badge(it->title, atoi(it->releaseDate), it->isSeries, bTxt, sizeof bTxt);
+            if (bSrc != RATING_SRC_NONE) {
+              float btw = text_width(bTxt, 15, 800, 0) + 18.0f;
+              float bx = x + cw - btw - 10.0f;
+              float by = y + 10.0f;
+              uint32_t bcol = (bSrc == RATING_SRC_IMDB) ? RGB(245, 197, 24) : ACC;
+              gfx_rrect(bx, by, btw, 28.0f, 8.0f, RGBA(10, 14, 24, 220));
+              gfx_ring(bx, by, btw, 28.0f, 8.0f, 1.2f, bcol);
+              text_draw(bTxt, bx + btw * 0.5f, by + 5.0f, 15, 800, bcol, 0, 0, ALIGN_CENTER);
+            }
+          }
           char disp[256];
           strip_card_year(it->title, disp, sizeof disp);
           text_draw_wrapped(disp, x + cw * 0.5f, y + imgH + 16.0f, cw - 8.0f, 2, 30, 700,

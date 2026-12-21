@@ -26,11 +26,11 @@ final class ReleaseCenter {
         a = activity;
         prefs = a.getSharedPreferences("release-center", 0);
     }
-    static void open(MainActivity a, boolean manual) {
+    static void open(MainActivity a, int mode) {
         if (!BuildConfig.APPLICATION_ID.equals(STABLE + ".beta")) return;
         ReleaseCenter center = new ReleaseCenter(a);
-        if (manual) center.menu();
-        else center.check(center.channel(), false);
+        if (mode == 2) center.menu();
+        else center.check(center.channel(), mode == 1);
     }
     private boolean alive() { return !a.isFinishing() && !a.isDestroyed(); }
     private String channel() { return prefs.getString("channel", "beta"); }
@@ -42,19 +42,17 @@ final class ReleaseCenter {
     }
     private void menu() {
         if (!alive()) return;
-        String[] rows = {"Check for updates", "Update channel     •     " + channel(),
-                "Version history & release notes", "Open Stable     •     Separate app",
-                "Restore Beta to the 3.2.11 player"};
-        panel("OpenTV Beta   " + BuildConfig.VERSION_NAME + "   (" + BuildConfig.VERSION_CODE + ")")
+        String[] rows = {"Release notes", "Update channel", "Recovery"};
+        panel("Advanced   ·   " + BuildConfig.VERSION_NAME)
                 .setItems(rows, (d, i) -> {
-                    switch (i) {
-                        case 0: check(channel(), true); break;
-                        case 1: channels(); break;
-                        case 2: history(); break;
-                        case 3: launchStable(); break;
-                        case 4: check("recovery", true); break;
-                    }
-                }).setNegativeButton("Close", null).show();
+                    if (i == 0) history();
+                    else if (i == 1) channels();
+                    else panel("Recovery").setItems(new String[]{"Open Stable", "Restore Beta to 3.2.11"},
+                            (dialog, choice) -> {
+                                if (choice == 0) launchStable();
+                                else check("recovery", true);
+                            }).show();
+                }).show();
     }
     private void channels() {
         String[] rows = {"Beta builds", "Stable releases for Beta"};
@@ -98,7 +96,7 @@ final class ReleaseCenter {
                 File folder = a.getExternalFilesDir("releases");
                 if (folder == null) throw new IOException("Local storage is unavailable.");
                 File index = new File(folder, "version-" + track + ".json");
-                if (!index.isFile()) throw new IOException("No " + track + " build has been staged on this TV.");
+                if (!index.isFile()) throw new IOException(track.equals("recovery") ? "Recovery is not available on this TV." : "No local update available.");
                 JSONObject item = new JSONObject(read(new FileInputStream(index)));
                 String version = item.getString("versionName");
                 int code = item.getInt("versionCode");
@@ -112,7 +110,7 @@ final class ReleaseCenter {
                         || (track.equals("stable") && !version.matches("[0-9]+[.][0-9]+[.][0-9]+")))
                     throw new IOException("Release information does not match this channel.");
                 if (code <= BuildConfig.VERSION_CODE)
-                    throw new IOException("No newer " + track + " build is staged. Installed build " + BuildConfig.VERSION_CODE + ".");
+                    throw new IOException("No newer version available.");
                 File source = new File(folder, filename);
                 if (!source.isFile()) throw new IOException("The staged APK is missing.");
                 String notes = item.optString("releaseNotes", "");
@@ -128,7 +126,9 @@ final class ReleaseCenter {
                     prompt.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
                 });
             } catch (Exception ex) {
-                if (manual) a.runOnUiThread(() -> message("Local updates", ex.getMessage()));
+                if (manual) a.runOnUiThread(() -> {
+                    if (alive()) Toast.makeText(a, ex.getMessage(), Toast.LENGTH_SHORT).show();
+                });
             }
         });
     }

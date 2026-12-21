@@ -283,6 +283,10 @@ void app_init(void) {
 }
 
 void app_key(int k, int down, int repeat) {
+#ifdef OTV_BETA
+  extern int settings_update_press(int, int, int);
+  if (SCR == SCR_SETTINGS && !player_is_open() && settings_update_press(k, down, repeat)) return;
+#endif
   if (!down) return;
   if (repeat && k == K_OK && (SCR == SCR_SETTINGS || SCR == SCR_SEARCH)) return;
   if (player_is_open() && player_key(k)) return;

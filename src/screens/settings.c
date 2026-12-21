@@ -10,7 +10,7 @@
 #include "ui/text.h"
 #include "ui/sound.h"
 #include <SDL2/SDL.h>
-#ifdef OTV_BETA
+#ifdef SB_ANDROIDTV
 #include "platform/androidtv/atv.h"
 #endif
 #include <stdio.h>
@@ -86,7 +86,7 @@ static char *active_field_buf(size_t *cap) {
   return NULL;
 }
 
-#ifdef OTV_BETA
+#ifdef SB_ANDROIDTV
 /* Keep credentials in UTF-8 and apply a completed edit only on the SDL thread. */
 static int open_account_editor(void) {
   size_t cap;
@@ -129,7 +129,7 @@ static void poll_account_editor(void) {
 #endif
 
 static void settings_text(const char *utf8) {
-#ifdef OTV_BETA
+#ifdef SB_ANDROIDTV
   return; /* The Android editor owns the complete edit, including paste. */
 #endif
   if (editingField < 0 || !utf8) return;
@@ -140,9 +140,29 @@ static void settings_text(const char *utf8) {
   if (strlen(buf) + strlen(utf8) < cap) strcat(buf, utf8);
 }
 
+#ifdef OTV_BETA
+/* Decide on release so a long press never triggers both actions. */
+int settings_update_press(int k, int down, int repeat) {
+  static int held;
+  static Uint32 start;
+  if (topNav.active || colIdx != 1 || rowRight != FIRST_RIGHT || k != K_OK) {
+    if (down) held = 0;
+    return 0;
+  }
+  if (down && !repeat) {
+    held = 1;
+    start = SDL_GetTicks();
+  } else if (!down && held) {
+    held = 0;
+    update_check(SDL_GetTicks() - start >= 450u ? 2 : 1);
+  }
+  return 1;
+}
+#endif
+
 static int settings_key(int k) {
   if (editingField >= 0) {
-#ifdef OTV_BETA
+#ifdef SB_ANDROIDTV
     return 1; /* The dialog owns navigation until Done or Cancel. */
 #endif
     if (k == K_DEL) {
@@ -202,7 +222,7 @@ static int settings_key(int k) {
     if (colIdx == 0) {
       if (rowLeft <= 2) {
         editingField = rowLeft;
-#ifdef OTV_BETA
+#ifdef SB_ANDROIDTV
         if (!open_account_editor()) {
           editingField = -1;
           toast("Could not open keyboard", 2500, "ERROR");
@@ -280,7 +300,7 @@ static int settings_key(int k) {
 
 static void settings_tick(float dt) {
   (void)dt;
-#ifdef OTV_BETA
+#ifdef SB_ANDROIDTV
   if (editingField >= 0) { poll_account_editor(); return; }
 #endif
   char pbuf[256];
@@ -344,7 +364,7 @@ static void settings_draw(void) {
   glass_draw(rx, ry, rw, rh, 22.0f, 1.0f, 0, 0, NULL);
 
   char panelTitle[96];
-  snprintf(panelTitle, sizeof panelTitle, "Playback & Updates (v%s Native)", update_current_ver());
+  snprintf(panelTitle, sizeof panelTitle, "Playback & Updates");
   text_draw(panelTitle, rx + 32.0f, ry + 26.0f, 26, 700, ACC, 0, 0, ALIGN_LEFT);
 
   const char *defPl = strcmp(store_get("default_player", "exo"), "vlc") == 0 ? "External (VLC / MX)" : "Built-in Media3 + FFmpeg";
@@ -371,7 +391,7 @@ static void settings_draw(void) {
   else snprintf(updAct, sizeof updAct, "Check for Updates");
 
 #ifdef OTV_BETA
-  snprintf(updAct, sizeof updAct, "Updates & recovery  /  v%s", update_current_ver());
+  snprintf(updAct, sizeof updAct, "Check for updates");
 #endif
   const char *rLabels[8] = {
     "Default VOD Player",

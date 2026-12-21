@@ -1,3 +1,6 @@
+3.2.12-beta.6  ·  135
+One press checks for updates. Hold OK for advanced options.
+
 3.2.12-beta.5  ·  133
 Account fields take initial focus. Local updates, channel selection, release history and recovery.
 

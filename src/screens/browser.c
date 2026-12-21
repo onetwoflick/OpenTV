@@ -321,20 +321,8 @@ static int browser_key(int k) {
     if (it->isVod || it->isSeries) {
       app_go(SCR_DETAIL, it, 0);
     } else {
-      /* Build compact lineup for Live channel zapping */
-      int n = nfiltered < 512 ? nfiltered : 512;
-      OtvItem *lineup = malloc((size_t)n * sizeof(OtvItem));
-      if (lineup) {
-        int pos = 0;
-        for (int i = 0; i < n; i++) {
-          lineup[i] = curList.items[filtered[i]];
-          if (i == focusIdx) pos = i;
-        }
-        player_play_item(it, lineup, n, pos);
-        free(lineup);
-      } else {
-        player_play_item(it, NULL, 0, 0);
-      }
+      /* Build compact lineup directly from filtered indices (no 512 cap or temporary OtvItem copy) */
+      player_play_indexed(it, curList.items, filtered, nfiltered, focusIdx);
     }
     sound_play(SND_PLAY);
     return 1;

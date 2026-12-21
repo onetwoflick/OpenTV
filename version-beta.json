@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 140,
-  "versionName": "3.2.12-beta.9",
+  "versionCode": 141,
+  "versionName": "3.2.12-beta.10",
   "channel": "beta",
-  "releaseNotes": "Reliable Continue Watching progress saving every 30s, on pause, backgrounding and exit. Retired local recovery options while keeping GitHub Beta updates and Open Stable.",
+  "releaseNotes": "Removed the 512-channel Live TV lineup limit with compact dynamic storage. Preserves exact channel position, filter boundaries, backup streams, wraparound and up to 6-digit channel entry.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "d8f5628d86e6bbf65e182967443e0011480092ac1464100f3bbc911047cb9ff4"
+  "sha256": "4416daba982efb184d84206ae89981df188ded591184dd58d50a07247c18ef2e"
 }

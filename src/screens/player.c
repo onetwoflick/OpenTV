@@ -2,6 +2,7 @@
 #include "core/app.h"
 #include "core/cw.h"
 #include "core/checkpoint.h"
+#include "core/lineup.h"
 #include <SDL2/SDL.h>
 #include "core/keys.h"
 #include "core/store.h"
@@ -16,8 +17,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_LINEUP 512
-
 static int pOpen = 0;
 static int pIsLive = 0;
 static OtvItem curItem;
@@ -25,9 +24,7 @@ static char curTitle[256];
 static char curSub[128];
 static char curUrl[1024];
 
-static OtvItem lineupBuf[MAX_LINEUP];
-static int lineupCnt = 0;
-static int lineupPos = 0;
+static LiveLineup liveLineup;
 static int streamIdx = 0;
 static int subPos = -1;
 
@@ -94,7 +91,7 @@ static void start_stream(const char *url, int isLive) {
   video_load(curUrl);
 }
 
-void player_play_item(const OtvItem *item, const OtvItem *lineup, int lineupCount, int idx) {
+static void play_item_internal(const OtvItem *item, const OtvItem *source, const int *indices, int count, int idx) {
   if (!item) return;
   memset(&curItem, 0, sizeof curItem);
   curItem = *item;
@@ -102,13 +99,10 @@ void player_play_item(const OtvItem *item, const OtvItem *lineup, int lineupCoun
   snprintf(curTitle, sizeof curTitle, "%s", item->title[0] ? item->title : "OpenTV");
   snprintf(curSub, sizeof curSub, "%s", item->category);
 
-  lineupCnt = 0;
-  lineupPos = 0;
-  if (lineup && lineupCount > 0) {
-    int n = lineupCount < MAX_LINEUP ? lineupCount : MAX_LINEUP;
-    memcpy(lineupBuf, lineup, (size_t)n * sizeof(OtvItem));
-    lineupCnt = n;
-    lineupPos = (idx >= 0 && idx < n) ? idx : 0;
+  if (pIsLive && source && count > 0) {
+    lineup_build(&liveLineup, source, indices, count, idx);
+  } else {
+    lineup_clear(&liveLineup);
   }
 
   streamIdx = item->activeStreamIdx;
@@ -139,6 +133,14 @@ void player_play_item(const OtvItem *item, const OtvItem *lineup, int lineupCoun
   sound_quiet(1);
 }
 
+void player_play_item(const OtvItem *item, const OtvItem *lineup, int lineupCount, int idx) {
+  play_item_internal(item, lineup, NULL, lineupCount, idx);
+}
+
+void player_play_indexed(const OtvItem *item, const OtvItem *source, const int *indices, int count, int pos) {
+  play_item_internal(item, source, indices, count, pos);
+}
+
 static double pendingSeekSec = 0.0;
 
 void player_play_item_at(const OtvItem *item, const OtvItem *lineup, int lineupCount, int lineupIdx, double startSec) {
@@ -160,8 +162,7 @@ void player_play_episode(const char *seriesTitle, const OtvEpisode *ep, const ch
   snprintf(curItem.streamUrl, sizeof curItem.streamUrl, "%s", ep->streamUrl);
   pendingSeekSec = 0.0;
   pIsLive = 0;
-  lineupCnt = 0;
-  lineupPos = 0;
+  lineup_clear(&liveLineup);
   streamIdx = 0;
   subPos = -1;
 
@@ -197,8 +198,11 @@ void player_close(void) {
   pendingSeekSec = 0.0;
   pOpen = 0;
   osdVisible = 0;
+  numLen = 0;
+  numBuf[0] = 0;
   tween_set(&osdAlpha, 0.0f);
   video_unload();
+  lineup_clear(&liveLineup);
   sound_quiet(0);
 }
 
@@ -208,28 +212,36 @@ int player_open(void) { return pOpen; }
 int player_is_live_transparent(void) { return pOpen; }
 
 static void zap_channel(int delta) {
-  if (lineupCnt <= 1) {
+  if (liveLineup.count <= 1) {
     show_osd(3.5f);
     return;
   }
-  lineupPos = (lineupPos + delta + lineupCnt) % lineupCnt;
-  curItem = lineupBuf[lineupPos];
-  streamIdx = 0;
+  int nextPos = lineup_wrap(liveLineup.pos, liveLineup.count, delta);
+  OtvItem nextItem;
+  if (!lineup_load_item(&liveLineup, nextPos, &nextItem)) {
+    show_osd(3.5f);
+    return;
+  }
+  liveLineup.pos = nextPos;
+  curItem = nextItem;
+  streamIdx = curItem.activeStreamIdx;
+  if (streamIdx < 0 || streamIdx >= curItem.nstreams) streamIdx = 0;
   subPos = -1;
   snprintf(curTitle, sizeof curTitle, "%s", curItem.title);
   snprintf(curSub, sizeof curSub, "%s", curItem.category);
-  const char *u = (curItem.nstreams > 0 && curItem.streams[0].url[0]) ? curItem.streams[0].url : curItem.streamUrl;
+  const char *u = (curItem.nstreams > 0 && curItem.streams[streamIdx].url[0]) ? curItem.streams[streamIdx].url : curItem.streamUrl;
   start_stream(u, 1);
   show_osd(4.0f);
   sound_play(SND_TAB);
 }
 
 static void tune_channel_number(int num) {
-  if (lineupCnt <= 0 || num <= 0 || num > lineupCnt) {
+  int idx = lineup_parse_number(liveLineup.count, num);
+  if (idx < 0) {
     toast("Channel not found", 2000, "LIVE");
     return;
   }
-  lineupPos = num - 1;
+  liveLineup.pos = idx;
   zap_channel(0);
 }
 
@@ -321,7 +333,7 @@ static void run_dock_action(int idx) {
 
 void player_text(const char *utf8) {
   if (!pOpen || !pIsLive || !utf8) return;
-  if (utf8[0] >= '0' && utf8[0] <= '9' && numLen < 4) {
+  if (utf8[0] >= '0' && utf8[0] <= '9' && numLen < 6) {
     numBuf[numLen++] = utf8[0];
     numBuf[numLen] = 0;
     numExpireAt = app_now() + 1.4;
@@ -531,7 +543,7 @@ void player_draw(void) {
     text_draw("LIVE", hx + 78.0f, hy + 34.0f, 18, 800, RGB(255, 255, 255), 1.0f, 0, ALIGN_CENTER);
 
     char titleLine[300];
-    if (lineupCnt > 0) snprintf(titleLine, sizeof titleLine, "%d.  %s", lineupPos + 1, curTitle);
+    if (liveLineup.count > 0) snprintf(titleLine, sizeof titleLine, "%d / %d  %s", liveLineup.pos + 1, liveLineup.count, curTitle);
     else snprintf(titleLine, sizeof titleLine, "%s", curTitle);
     text_draw(titleLine, hx + 142.0f, hy + 24.0f, 34, 700, RGB(255, 255, 255), 0, hw - 420.0f, ALIGN_LEFT);
     text_draw(curSub, hx + 142.0f, hy + 72.0f, 20, 500, RGBA(148, 163, 184, 230), 0, hw - 420.0f, ALIGN_LEFT);

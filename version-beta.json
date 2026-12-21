@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 146,
-  "versionName": "3.2.12-beta.14",
+  "versionCode": 148,
+  "versionName": "3.2.13-beta.15",
   "channel": "beta",
-  "releaseNotes": "Player UX upgrade: refined timeline with time remaining and seek badge, accelerated seeking (10s to 2m), Playback Info overlay, next-episode countdown, optional sleep timer (15-90 min), subtitles clipped under bottom seek bar, separate Subtitle Languages picker, and faster All Series loading.",
+  "releaseNotes": "Live TV Favourites & Recent channels row (Yellow button to star in player), color-coded DV/4K/HDR/FHD quality badges on posters and Live TV cards, and an upgraded TV Series page with Watched tags, Resume progress bars, Next Up pill, season completion bar, and Info/Green toggle to mark episodes watched.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "b8d6f059815eba0068cd68a3a5ec24e98a5fef7df98c3f6465d2cf1e2f1a4a68"
+  "sha256": "19b1894d466ea26f42602dd85752fc6895bc9e782fd246a7da6ccdf8020eb2a3"
 }

@@ -2,6 +2,7 @@
 #include "core/cw.h"
 #include "core/keys.h"
 #include "core/m3u.h"
+#include "core/live_history.h"
 #include "screens/browser.h"
 #include "screens/player.h"
 #include "ui/gfx.h"
@@ -56,6 +57,8 @@ static float targetScrollY = 0.0f;
 static int inCw = 0;
 static int cwIdx = 0;
 static int cwBtn = 0; /* 0 = Resume, 1 = Start from Beginning */
+static int inLh = 0;
+static int lhIdx = 0;
 
 static int current_card_count(void) {
   switch (activeModeTab) {
@@ -71,10 +74,14 @@ static int home_cw_visible(void) {
   return (activeModeTab == TAB_MOVIES || activeModeTab == TAB_SERIES) && cw_count() > 0;
 }
 
+static int home_lh_visible(void) {
+  return activeModeTab == TAB_LIVE && lh_home_count() > 0;
+}
+
 static void ensure_visible(void) {
   int row = focusIdx / 4;
   float rowH = 292.0f;
-  float baseOff = home_cw_visible() ? 504.0f : 224.0f;
+  float baseOff = (home_cw_visible() || home_lh_visible()) ? 504.0f : 224.0f;
   float y = baseOff + row * rowH;
   if (y - targetScrollY > SB_H - 320.0f) targetScrollY = y - (SB_H - 320.0f);
   if (y - targetScrollY < 224.0f) targetScrollY = y - 224.0f;
@@ -87,7 +94,9 @@ static void home_enter(const void *p) {
   if (focusIdx >= n) focusIdx = 0;
   inCw = 0;
   cwBtn = 0;
+  inLh = 0;
   if (cwIdx >= cw_count()) cwIdx = 0;
+  if (lhIdx >= lh_home_count()) lhIdx = 0;
   scrollY = 0.0f;
   targetScrollY = 0.0f;
 }
@@ -97,6 +106,47 @@ static int home_key(int k) {
   if (focusIdx >= n) focusIdx = 0;
   int cwN = home_cw_visible() ? cw_count() : 0;
   if (cwN == 0) { inCw = 0; cwBtn = 0; }
+  int lhN = home_lh_visible() ? lh_home_count() : 0;
+  if (lhN == 0) inLh = 0;
+
+  if (inLh && lhN > 0) {
+    if (lhIdx >= lhN) lhIdx = lhN - 1;
+    if (k == K_LEFT) {
+      if (lhIdx > 0) { lhIdx--; sound_focus(); }
+      return 1;
+    }
+    if (k == K_RIGHT) {
+      if (lhIdx + 1 < lhN) { lhIdx++; sound_focus(); }
+      return 1;
+    }
+    if (k == K_UP) {
+      topnav_focus((int)activeModeTab);
+      return 1;
+    }
+    if (k == K_DOWN) {
+      inLh = 0;
+      ensure_visible();
+      sound_focus();
+      return 1;
+    }
+    if (k == K_OK) {
+      const LiveHistItem *lh = lh_home_get(lhIdx);
+      if (lh && lh->streamUrl[0]) {
+        OtvItem it;
+        memset(&it, 0, sizeof it);
+        snprintf(it.title, sizeof it.title, "%s", lh->title);
+        snprintf(it.category, sizeof it.category, "%s", lh->category);
+        snprintf(it.logo, sizeof it.logo, "%s", lh->logo);
+        snprintf(it.streamUrl, sizeof it.streamUrl, "%s", lh->streamUrl);
+        it.streamId = lh->streamId;
+        it.isXtream = 1;
+        player_play_item(&it, NULL, 0, 0);
+        sound_play(SND_PLAY);
+      }
+      return 1;
+    }
+    return 0;
+  }
 
   if (inCw && cwN > 0) {
     if (cwIdx >= cwN) cwIdx = cwN - 1;
@@ -155,6 +205,13 @@ static int home_key(int k) {
         inCw = 1;
         cwBtn = 0;
         if (cwIdx >= cwN) cwIdx = cwN - 1;
+        targetScrollY = 0.0f;
+        sound_focus();
+        return 1;
+      }
+      if (lhN > 0) {
+        inLh = 1;
+        if (lhIdx >= lhN) lhIdx = lhN - 1;
         targetScrollY = 0.0f;
         sound_focus();
         return 1;
@@ -229,6 +286,8 @@ static void home_draw(void) {
 
   int cwN = home_cw_visible() ? cw_count() : 0;
   if (cwN == 0) { inCw = 0; cwBtn = 0; }
+  int lhN = home_lh_visible() ? lh_home_count() : 0;
+  if (lhN == 0) inLh = 0;
   float catOff = 0.0f;
   if (cwN > 0) {
     float cyHdr = 140.0f - scrollY;
@@ -281,6 +340,53 @@ static void home_draw(void) {
     catOff = 280.0f;
   }
 
+  if (lhN > 0) {
+    float lhHdrY = 140.0f - scrollY;
+    if (lhHdrY > 80.0f && lhHdrY < SB_H) {
+      text_draw("Recent & Favourites", 72.0f, lhHdrY, 30, 700, RGB(248, 250, 252), 0.0f, 0, ALIGN_LEFT);
+    }
+    int startIdx = (lhIdx >= 4) ? lhIdx - 3 : 0;
+    int endIdx = startIdx + 4;
+    if (endIdx > lhN) endIdx = lhN;
+    float lw = 415.0f, lhH = 166.0f, lGap = 36.0f, lX0 = 72.0f, lY = 188.0f - scrollY;
+    if (lY + lhH > 90.0f && lY < SB_H) {
+      for (int i = startIdx; i < endIdx; i++) {
+        const LiveHistItem *lh = lh_home_get(i);
+        if (!lh) continue;
+        int col = i - startIdx;
+        float x = lX0 + col * (lw + lGap);
+        int foc = (inLh && !topNav.active && lhIdx == i);
+        gfx_rrect(x, lY, lw, lhH, 18.0f, RGB(22, 30, 46));
+        if (lh->logo[0]) {
+          float asp = 0.0f;
+          GLuint tex = img_get(lh->logo, 140, 100, &asp);
+          if (tex) {
+            float bw = 112.0f, bh = 112.0f, dw = bw, dh = bh;
+            if (asp > 0.01f) {
+              if (bw / bh > asp) { dh = bh; dw = bh * asp; }
+              else { dw = bw; dh = bw / asp; }
+            }
+            gfx_rrect(x + 14.0f, lY + 27.0f, bw, bh, 12.0f, RGB(12, 16, 26));
+            gfx_image(tex, x + 14.0f + (bw - dw) * 0.5f, lY + 27.0f + (bh - dh) * 0.5f, dw, dh, 10.0f, 0xffffffffu, 0, 0, 1, 1);
+          }
+        }
+        const char *tagTxt = lh->isFav ? "\xe2\x98\x85 FAV" : "RECENT";
+        uint32_t tagCol = lh->isFav ? RGB(245, 197, 24) : ACC;
+        float tagW = text_width(tagTxt, 13, 800, 0) + 16.0f;
+        gfx_rrect(x + 142.0f, lY + 24.0f, tagW, 24.0f, 6.0f, RGBA(10, 14, 24, 210));
+        gfx_ring(x + 142.0f, lY + 24.0f, tagW, 24.0f, 6.0f, 1.0f, tagCol);
+        text_draw(tagTxt, x + 142.0f + tagW * 0.5f, lY + 28.0f, 13, 800, tagCol, 0, 0, ALIGN_CENTER);
+        text_draw(lh->title, x + 142.0f, lY + 62.0f, 22, 700, RGB(248, 250, 252), 0, lw - 160.0f, ALIGN_LEFT);
+        if (lh->category[0]) {
+          text_draw(lh->category, x + 142.0f, lY + 98.0f, 16, 500, RGBA(148, 163, 184, 225), 0, lw - 160.0f, ALIGN_LEFT);
+        }
+        if (foc) gfx_ring(x - 3.0f, lY - 3.0f, lw + 6.0f, lhH + 6.0f, 20.0f, 3.5f, ACC);
+        else gfx_ring(x, lY, lw, lhH, 18.0f, 1.0f, RGBA(148, 163, 184, 48));
+      }
+    }
+    catOff = 264.0f;
+  }
+
   const char *heading = (activeModeTab == TAB_FREE) ? "Free Public Web Channels"
     : (activeModeTab == TAB_LIVE) ? "Live TV Categories"
     : (activeModeTab == TAB_MOVIES) ? "Movies & 4K VOD"
@@ -320,7 +426,7 @@ static void home_draw(void) {
       c1 = SERIES_CARDS[i].c1; c2 = SERIES_CARDS[i].c2;
     }
 
-    int focused = (!inCw && !topNav.active && focusIdx == i);
+    int focused = (!inCw && !inLh && !topNav.active && focusIdx == i);
     if (focused) gfx_scale_push(1.05f, 1.05f, x + cw * 0.5f, y + ch * 0.5f);
     gfx_rrect_v(x, y, cw, ch, 22.0f, c1, c2);
     if (focused) gfx_ring_out(x, y, cw, ch, 22.0f, 4.0f, RGB(255, 255, 255));

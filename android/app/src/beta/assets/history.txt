@@ -1,3 +1,6 @@
+3.2.13-beta.15  ·  148
+Live TV Favourites & Recent channels row (Yellow button to star in player), color-coded DV/4K/HDR/FHD quality badges on posters and Live TV cards, and an upgraded TV Series page with Watched tags, Resume progress bars, Next Up pill, season completion bar, and Info/Green toggle to mark episodes watched.
+
 3.2.12-beta.14  ·  146
 Player UX upgrade: refined timeline with time remaining and seek badge, accelerated seeking (10s to 2m), Playback Info overlay, next-episode countdown, optional sleep timer (15-90 min), subtitles clipped under bottom seek bar, separate Subtitle Languages picker, and faster All Series loading.
 

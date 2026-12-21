@@ -6,6 +6,8 @@
 #include "core/stream_recovery.h"
 #include "core/track_panel.h"
 #include "core/player_ux.h"
+#include "core/live_history.h"
+#include "core/ep_watched.h"
 #include <SDL2/SDL.h>
 #include "core/keys.h"
 #include "core/store.h"
@@ -167,6 +169,7 @@ static void play_item_internal(const OtvItem *item, const OtvItem *source, const
   }
   video_set_aspect(aspectMode);
   start_stream(u, pIsLive);
+  if (pIsLive) lh_record_recent(&curItem, curUrl);
   show_osd(4.0f);
   sound_quiet(1);
 }
@@ -250,6 +253,7 @@ static void save_progress(int force) {
   if (!checkpoint_due(&checkpoint, SDL_GetTicks(), video_state(), pos, dur,
                       pIsLive, video_settling(), force)) return;
   cw_save(&curItem, curUrl, pos, dur);
+  if (curItem.isSeries && dur > 60.0 && pos > dur * 0.94) ep_mark_watched(curUrl, 1);
   store_checkpoint();
 }
 
@@ -307,6 +311,7 @@ static void zap_channel(int delta) {
   recovery_reset(&recovery, 1, curItem.nstreams, streamIdx, SDL_GetTicks());
   const char *u = (curItem.nstreams > 0 && curItem.streams[streamIdx].url[0]) ? curItem.streams[streamIdx].url : curItem.streamUrl;
   start_stream(u, 1);
+  lh_record_recent(&curItem, curUrl);
   show_osd(4.0f);
   sound_play(SND_TAB);
 }
@@ -695,6 +700,13 @@ int player_key(int k) {
     if (k == K_UP || k == K_CH_UP) { zap_channel(-1); return 1; }
     if (k == K_DOWN || k == K_CH_DOWN) { zap_channel(1); return 1; }
     if (k == K_INFO || k == K_RED || k == K_GREEN) { cycle_aspect(); return 1; }
+    if (k == K_YELLOW) {
+      int fav = lh_toggle_fav(&curItem, curUrl);
+      toast(fav ? "Added to Favourites" : "Removed from Favourites", 2000, "FAV");
+      show_osd(4.0f);
+      sound_play(SND_TOGGLE);
+      return 1;
+    }
     if (k == K_LEFT || k == K_RIGHT) {
       if (curItem.nstreams > 1) {
         int dir = (k == K_RIGHT) ? 1 : -1;
@@ -942,8 +954,8 @@ void player_draw(void) {
     text_draw("LIVE", hx + 78.0f, hy + 34.0f, 18, 800, RGB(255, 255, 255), 1.0f, 0, ALIGN_CENTER);
 
     char titleLine[300];
-    if (liveLineup.count > 0) snprintf(titleLine, sizeof titleLine, "%d / %d  %s", liveLineup.pos + 1, liveLineup.count, curTitle);
-    else snprintf(titleLine, sizeof titleLine, "%s", curTitle);
+    if (liveLineup.count > 0) snprintf(titleLine, sizeof titleLine, "%s%d / %d  %s", lh_is_fav(curUrl) ? "\xe2\x98\x85 " : "", liveLineup.pos + 1, liveLineup.count, curTitle);
+    else snprintf(titleLine, sizeof titleLine, "%s%s", lh_is_fav(curUrl) ? "\xe2\x98\x85 " : "", curTitle);
     text_draw(titleLine, hx + 142.0f, hy + 24.0f, 34, 700, RGB(255, 255, 255), 0, hw - 420.0f, ALIGN_LEFT);
     text_draw(curSub, hx + 142.0f, hy + 72.0f, 20, 500, RGBA(148, 163, 184, 230), 0, hw - 420.0f, ALIGN_LEFT);
 
@@ -962,8 +974,8 @@ void player_draw(void) {
 
     char hints[192];
     snprintf(hints, sizeof hints,
-             "Up/Down: Channel   |   Left/Right: %s   |   Menu/Info: Aspect (%s)   |   Back: Exit",
-             curItem.nstreams > 1 ? "Stream" : "Aspect", ASPECT_NAMES[aspectMode]);
+             "Up/Down: Channel  |  Left/Right: %s  |  Info: Aspect (%s)  |  Yellow: %s  |  Back: Exit",
+             curItem.nstreams > 1 ? "Stream" : "Aspect", ASPECT_NAMES[aspectMode], lh_is_fav(curUrl) ? "Unfav" : "Fav");
     text_draw(hints, hx + 36.0f, hy + 128.0f, 18, 500, RGBA(148, 163, 184, 210), 0, 0, ALIGN_LEFT);
   } else {
     /* VOD / Series Player OSD */

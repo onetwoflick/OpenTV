@@ -134,8 +134,8 @@ static int detail_key(int k) {
         return 1;
       }
       if (k == K_OK && ne > 0) {
-        const OtvEpisode *ep = &serInfo.seasons[seasonIdx].eps[epIdx];
-        player_play_episode(curItem.title, ep, curItem.logo);
+        const OtvSeason *sn = &serInfo.seasons[seasonIdx];
+        player_play_episode_list(curItem.title, sn->eps, sn->count, epIdx, curItem.logo);
         sound_play(SND_PLAY);
         return 1;
       }

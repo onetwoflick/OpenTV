@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.12",
-  "versionCode": 145,
-  "releaseNotes": "OpenTV v3.2.12: Reliable Continue Watching checkpoints (30s, pause, background, exit), dynamic Live TV lineups (no 512 cap), smart stream recovery & backup failover, separate IMDb/TMDB ratings with series support and caching, optional poster badges, Android EditText account dialogs, and simplified updater.",
+  "version": "3.2.13",
+  "versionCode": 147,
+  "releaseNotes": "OpenTV v3.2.13: Interactive Audio & Subtitle track panels with live styling, forced subtitle detection, and preserved audio re-sync; refined player timeline with time remaining and seek badge, accelerated seeking (10s to 2m), Playback Info overlay, next-episode countdown, optional sleep timer (15-90 min), subtitles clipped under bottom seek bar, separate Subtitle Languages picker, and faster 1-request All Series loading.",
   "title": "OpenTV Beta"
 }

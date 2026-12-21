@@ -90,11 +90,27 @@ public final class VideoPlane {
     /* the lines Media3 reads itself. The view is hidden while it has none: a shown full-screen view that draws makes the
        window count as drawn everywhere, and Android then blends the whole window over the app's picture every frame
        (one full screen of composition for nothing: on a box drawing it in software, a large part of each frame) */
+    private static boolean osdOpen = false;
+    private static void applySubClip() {
+        if (subs == null) return;
+        if (osdOpen && subs.getWidth() > 0 && subs.getHeight() > 0) {
+            /* Clip subtitles strictly above the VOD bottom bar (hy = 770 / 1080) so they sit under it. */
+            int bottom = Math.round(subs.getHeight() * (768f / 1080f));
+            subs.setClipBounds(new android.graphics.Rect(0, 0, subs.getWidth(), bottom));
+        } else {
+            subs.setClipBounds(null);
+        }
+    }
+    public static void setOsdOpen(final boolean open) {
+        if (osdOpen == open) return;
+        osdOpen = open;
+        run(VideoPlane::applySubClip);
+    }
     private static void cues(java.util.List<androidx.media3.common.text.Cue> c) {
         if (subs == null) return; subs.setCues(c);
         int v = c == null || c.isEmpty() ? android.view.View.INVISIBLE : android.view.View.VISIBLE;
         if (subs.getVisibility() != v) subs.setVisibility(v);
-        if (v == android.view.View.VISIBLE) subs.bringToFront(); }
+        if (v == android.view.View.VISIBLE) { subs.bringToFront(); applySubClip(); } }
 
     private static void ensure() {
         MainActivity a = MainActivity.self; if (a == null || player != null) return;
@@ -109,7 +125,7 @@ public final class VideoPlane {
         subs.setVisibility(android.view.View.INVISIBLE);   /* (shown only while it has lines: see cues()) */
         root.addView(subs, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         subs.bringToFront();
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> applyPlace());
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { applyPlace(); applySubClip(); });
 
         selector = new DefaultTrackSelector(a);
         if (keptParams != null) { selector.setParameters(keptParams); keptParams = null; } /* (the film's own track choices, kept over a release in the background) */

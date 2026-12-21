@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 143,
-  "versionName": "3.2.12-beta.12",
+  "versionCode": 146,
+  "versionName": "3.2.12-beta.14",
   "channel": "beta",
-  "releaseNotes": "Separate IMDb and TMDB rating badges on movie and series detail screens, matched by IMDb ID with progressive loading, 24h caching, numeric/string parsing and an optional Poster Rating Badges toggle in Settings.",
+  "releaseNotes": "Player UX upgrade: refined timeline with time remaining and seek badge, accelerated seeking (10s to 2m), Playback Info overlay, next-episode countdown, optional sleep timer (15-90 min), subtitles clipped under bottom seek bar, separate Subtitle Languages picker, and faster All Series loading.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "4395918fd985f5e11b2198e4d0044621164b695bbd1fdd8d8a7275be9c5170a1"
+  "sha256": "b8d6f059815eba0068cd68a3a5ec24e98a5fef7df98c3f6465d2cf1e2f1a4a68"
 }

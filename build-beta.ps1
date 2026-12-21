@@ -1,4 +1,5 @@
 # Run from PowerShell in the development worktree. No install or network access.
+param([switch]$PackageOnly)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $deps = Join-Path $root 'tools/native-deps'
@@ -8,8 +9,10 @@ $signing = Join-Path $root 'opentv-native/android/key.properties'
 $info = Get-Content "$PSScriptRoot/pkg/appinfo-beta.json" -Raw | ConvertFrom-Json
 Push-Location "$PSScriptRoot/android"
 try {
-    & "$deps/gradle-8.11.1/bin/gradle.bat" assembleBetaRelease --offline "-PsigningProperties=$signing"
-    if ($LASTEXITCODE) { throw 'Beta build failed' }
+    if (!$PackageOnly) {
+        & "$deps/gradle-8.11.1/bin/gradle.bat" assembleBetaRelease --offline "-PsigningProperties=$signing"
+        if ($LASTEXITCODE) { throw 'Beta build failed' }
+    }
     $dir = 'app/build/outputs/apk/beta/release'
     $meta = Get-Content "$dir/output-metadata.json" -Raw | ConvertFrom-Json
     $build = $meta.elements[0]
@@ -22,7 +25,7 @@ try {
     & "$sdk/build-tools/35.0.0/apksigner.bat" verify $apk
     if ($LASTEXITCODE) { throw 'Beta signature verification failed' }
     $out = New-Item -ItemType Directory -Force "../dist/$($info.version)"
-    $track = if ($info.version -like '*-recovery.*') { 'recovery' } elseif (.version -match '^\d+\.\d+\.\d+$') { 'stable' } else { 'beta' }
+    $track = if ($info.version -like '*-recovery.*') { 'recovery' } elseif ($info.version -match '^\d+\.\d+\.\d+$') { 'stable' } else { 'beta' }
     $apkName = "OpenTV-$track.apk"
     Copy-Item $apk "$out/$apkName"
     [ordered]@{

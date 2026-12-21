@@ -1,6 +1,8 @@
 #include "screens/player.h"
 #include "core/app.h"
 #include "core/cw.h"
+#include "core/checkpoint.h"
+#include <SDL2/SDL.h>
 #include "core/keys.h"
 #include "core/store.h"
 #include "core/video.h"
@@ -82,7 +84,10 @@ static void fmt_time(double sec, char *out, size_t cap) {
   else snprintf(out, cap, "%02d:%02d", m, r);
 }
 
+static PlaybackCheckpoint checkpoint;
+
 static void start_stream(const char *url, int isLive) {
+  checkpoint = (PlaybackCheckpoint){.lastMs = SDL_GetTicks()};
   snprintf(curUrl, sizeof curUrl, "%s", url ? url : "");
   video_set_window(0, 0, SB_W, SB_H);
   video_set_live(isLive);
@@ -175,9 +180,20 @@ void player_play_episode(const char *seriesTitle, const OtvEpisode *ep, const ch
   sound_quiet(1);
 }
 
+static void save_progress(int force) {
+  if (!pOpen || pIsLive || pendingSeekSec > 0.0) return;
+  double pos = video_time(), dur = video_duration();
+  if (!checkpoint_due(&checkpoint, SDL_GetTicks(), video_state(), pos, dur,
+                      pIsLive, video_settling(), force)) return;
+  cw_save(&curItem, curUrl, pos, dur);
+  store_checkpoint();
+}
+
+void player_checkpoint(void) { save_progress(1); }
+
 void player_close(void) {
   if (!pOpen) return;
-  if (!pIsLive) cw_save(&curItem, curUrl, video_time(), video_duration());
+  player_checkpoint();
   pendingSeekSec = 0.0;
   pOpen = 0;
   osdVisible = 0;
@@ -445,6 +461,8 @@ void player_tick(float dt) {
     video_seek(pendingSeekSec);
     pendingSeekSec = 0.0;
   }
+
+  save_progress(0);
 
   /* Live stream automatic failover on error */
   if (pIsLive && video_state() == VID_ERROR && curItem.nstreams > 1 && streamIdx + 1 < curItem.nstreams) {

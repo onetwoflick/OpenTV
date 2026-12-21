@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.12-beta.8",
-  "versionCode": 138,
-  "releaseNotes": "See download progress and cancel future updates before installation.",
+  "version": "3.2.12-beta.9",
+  "versionCode": 140,
+  "releaseNotes": "Reliable Continue Watching progress saving every 30s, on pause, backgrounding and exit. Retired local recovery options while keeping GitHub Beta updates and Open Stable.",
   "title": "OpenTV Beta"
 }

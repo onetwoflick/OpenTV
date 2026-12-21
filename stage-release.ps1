@@ -6,15 +6,14 @@ $ErrorActionPreference = 'Stop'
 $path = (Resolve-Path -LiteralPath $Manifest).Path
 $item = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
 $track = $item.channel
-if ($track -notin 'beta','recovery','stable' -or $item.applicationId -cne 'app.opentv.tv.beta' -or
+if ($track -notin 'beta','stable' -or $item.applicationId -cne 'app.opentv.tv.beta' -or
     $item.file -cne "OpenTV-$track.apk" -or (Split-Path $path -Leaf) -cne "version-$track.json") {
     throw 'Wrong track, package, or file name'
 }
 $code = [int]$item.versionCode
 $version = $item.versionName
 if (($track -eq 'beta' -and $version -notmatch '^\d+\.\d+\.\d+-beta\.\d+$') -or
-    ($track -eq 'stable' -and $version -notmatch '^\d+\.\d+\.\d+$') -or
-    ($track -eq 'recovery' -and $version -ne "3.2.11-recovery.$code")) { throw 'Unexpected version' }
+    ($track -eq 'stable' -and $version -notmatch '^\d+\.\d+\.\d+$')) { throw 'Unexpected version' }
 $apk = Join-Path (Split-Path $path) $item.file
 if ((Get-FileHash -LiteralPath $apk).Hash -ne $item.sha256) { throw 'Checksum mismatch' }
 $sdk = ((Get-Content "$PSScriptRoot/android/local.properties" | Select-String '^sdk.dir=').Line -replace '^sdk.dir=','').Replace('\:',':').Replace('\\','\')

@@ -105,7 +105,7 @@ static void *cw_run(void *a) { plat_thread_background(15); (void)a;
     if (cache) { static long written; written += (long)n; if (!ok) { fprintf(stderr, "[cache] a write failed (the disk full?): pruning now\n"); cache_prune_soon(1); written = 0; } else if (written > cache_cap_bytes() / 8 && cache_cap_bytes() > 0) { cache_prune_soon(0); written = 0; } } } /* (kept under its cap while running, not only at start) */
   return NULL; }
 static void write_later(const char *path, unsigned char *own, size_t len) { /* own: malloc'd, taken */
-  CW *w = malloc(sizeof *w); snprintf(w->path, sizeof w->path, "%s", path); w->data = own; w->len = len; w->next = NULL;
+  CW *w = malloc(sizeof *w); if (!w) { free(own); return; } snprintf(w->path, sizeof w->path, "%s", path); w->data = own; w->len = len; w->next = NULL;
   pthread_mutex_lock(&cwMu);
   if (!cwThread) { pthread_t t; if (pthread_create(&t, NULL, cw_run, NULL) == 0) { pthread_detach(t); cwThread = 1; } }
   if (!cwThread) { pthread_mutex_unlock(&cwMu); write_all(w->path, w->data, w->len); free(w->data); free(w); return; }
@@ -125,8 +125,15 @@ static void tree_flush(Tree *t) { if (!t->j || !t->dirty) return; t->dirty = 0; 
 void store_flush(void) { tree_flush(&R); tree_flush(&P); }
 /* while running, the state is printed here and written by the writer thread (the file is a few hundred KB with a
    library); store_flush() at exit writes it at once */
-static void tree_pump(Tree *t) { if (!t->j || !t->dirty || SDL_GetTicks() - t->dirtyAt <= 1500) return; t->dirty = 0; char *x = cJSON_PrintUnformatted(t->j); if (x) write_later(t->path, (unsigned char *)x, strlen(x)); }
-void store_pump(void) { tree_pump(&R); tree_pump(&P); }
+static void tree_pump(Tree *t, int immediate) {
+  if (!t->j || !t->dirty || (!immediate && SDL_GetTicks() - t->dirtyAt <= 1500)) return;
+  char *x = cJSON_PrintUnformatted(t->j);
+  if (!x) return;
+  t->dirty = 0;
+  write_later(t->path, (unsigned char *)x, strlen(x));
+}
+void store_pump(void) { tree_pump(&R, 0); tree_pump(&P, 0); }
+void store_checkpoint(void) { tree_pump(&R, 1); tree_pump(&P, 1); }
 /* the person in use: an extra profile's tree (parsed elsewhere, off the drawing thread) and its file, taken; NULL: main
    (the root alone). The tree before is written out first */
 void store_person_attach(cJSON *tree, const char *file) {

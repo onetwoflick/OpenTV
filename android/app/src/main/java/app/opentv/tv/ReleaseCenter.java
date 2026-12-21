@@ -2,7 +2,6 @@ package app.opentv.tv;
 
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -15,7 +14,7 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.Executors;
 
-/** GitHub Beta feed and local recovery inbox. Only Android's installer can replace the running app. */
+/** GitHub Beta updater. Only Android's installer can replace the running app. */
 final class ReleaseCenter {
     private static final String FEED = "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/";
     private static final String TAG = "OpenTVUpdates";
@@ -23,23 +22,20 @@ final class ReleaseCenter {
     private static final String STABLE = "app.opentv.tv";
     private static final java.util.concurrent.Executor IO = Executors.newSingleThreadExecutor();
     private final MainActivity a;
-    private final SharedPreferences prefs;
 
     private ReleaseCenter(MainActivity activity) {
         a = activity;
-        prefs = a.getSharedPreferences("release-center", 0);
     }
     static void open(MainActivity a, int mode) {
         if (!BuildConfig.APPLICATION_ID.equals(STABLE + ".beta")) return;
         ReleaseCenter center = new ReleaseCenter(a);
         if (mode == 2) center.menu();
-        else if (mode == 1) center.check(center.channel(), true);
+        else if (mode == 1) center.check(true);
         else a.getWindow().getDecorView().postDelayed(() -> {
-            if (center.alive()) center.check(center.channel(), false);
+            if (center.alive()) center.check(false);
         }, 1800);
     }
     private boolean alive() { return !a.isFinishing() && !a.isDestroyed(); }
-    private String channel() { return prefs.getString("channel", "beta"); }
     private AlertDialog.Builder panel(String title) {
         return new AlertDialog.Builder(a, android.R.style.Theme_Material_Dialog_Alert).setTitle(title);
     }
@@ -48,26 +44,12 @@ final class ReleaseCenter {
     }
     private void menu() {
         if (!alive()) return;
-        String[] rows = {"Release notes", "Update channel", "Recovery"};
+        String[] rows = {"Release notes", "Open Stable"};
         panel("Advanced   ·   " + BuildConfig.VERSION_NAME)
                 .setItems(rows, (d, i) -> {
                     if (i == 0) history();
-                    else if (i == 1) channels();
-                    else panel("Recovery").setItems(new String[]{"Open Stable", "Restore Beta to 3.2.11"},
-                            (dialog, choice) -> {
-                                if (choice == 0) launchStable();
-                                else check("recovery", true);
-                            }).show();
+                    else launchStable();
                 }).show();
-    }
-    private void channels() {
-        String[] rows = {"Beta updates from GitHub", "Approved local builds"};
-        panel("OpenTV Beta updates").setSingleChoiceItems(rows,
-                channel().equals("beta") ? 0 : 1, (d, i) -> {
-                    prefs.edit().putString("channel", i == 0 ? "beta" : "stable").apply();
-                    d.dismiss();
-                    menu();
-                }).setNegativeButton("Cancel", null).show();
     }
     private static String read(InputStream input) throws IOException {
         try (InputStream in = input; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -120,66 +102,46 @@ final class ReleaseCenter {
         }
     }
 
-    private void check(String track, boolean manual) {
+    private void check(boolean manual) {
         if (!busy.compareAndSet(false, true)) return;
-        if (manual && track.equals("beta"))
-            Toast.makeText(a, "Checking for updates…", Toast.LENGTH_SHORT).show();
+        if (manual) Toast.makeText(a, "Checking for updates…", Toast.LENGTH_SHORT).show();
         IO.execute(() -> {
             try {
-                boolean remote = track.equals("beta");
-                JSONObject item;
-                File folder = a.getExternalFilesDir("releases");
-                if (remote) {
-                    item = new JSONObject(read(github("version-beta.json", Long.toString(System.currentTimeMillis()))));
-                    if (!(FEED + "OpenTV-beta.apk").equals(item.getString("apkUrl")))
-                        throw new IOException("Unexpected APK location.");
-                } else {
-                    if (folder == null) throw new IOException("Local storage is unavailable.");
-                    File index = new File(folder, "version-" + track + ".json");
-                    if (!index.isFile()) throw new IOException(track.equals("recovery") ?
-                            "Recovery is not available on this TV." : "No local update available.");
-                    item = new JSONObject(read(new FileInputStream(index)));
-                }
+                JSONObject item = new JSONObject(read(github("version-beta.json", Long.toString(System.currentTimeMillis()))));
+                if (!(FEED + "OpenTV-beta.apk").equals(item.getString("apkUrl")))
+                    throw new IOException("Unexpected APK location.");
                 String version = item.getString("versionName");
                 int code = item.getInt("versionCode");
                 String hash = item.getString("sha256");
-                String filename = "OpenTV-" + track + ".apk";
-                if (!track.equals(item.getString("channel")) || !filename.equals(item.getString("file"))
+                String filename = "OpenTV-beta.apk";
+                if (!"beta".equals(item.getString("channel")) || !filename.equals(item.getString("file"))
                         || !a.getPackageName().equals(item.getString("applicationId"))
                         || !hash.matches("[a-fA-F0-9]{64}") || !version.matches("[0-9A-Za-z.-]{1,48}")
-                        || (track.equals("recovery") && !version.equals("3.2.11-recovery." + code))
-                        || (track.equals("beta") && !version.contains("-beta."))
-                        || (track.equals("stable") && !version.matches("[0-9]+[.][0-9]+[.][0-9]+")))
+                        || !version.contains("-beta."))
                     throw new IOException("Release information does not match this channel.");
-                android.util.Log.i(TAG, track + " checked " + code + " installed " + BuildConfig.VERSION_CODE
+                android.util.Log.i(TAG, "beta checked " + code + " installed " + BuildConfig.VERSION_CODE
                         + (manual ? " manual" : " startup"));
-                if (remote && code <= BuildConfig.VERSION_CODE) {
+                if (code <= BuildConfig.VERSION_CODE) {
                     if (manual) a.runOnUiThread(() -> {
                         if (alive()) Toast.makeText(a, "OpenTV Beta is up to date", Toast.LENGTH_SHORT).show();
                     });
                     return;
                 }
-                if (code <= BuildConfig.VERSION_CODE)
-                    throw new IOException("No newer version available.");
-                File source = remote ? null : new File(folder, filename);
-                if (!remote && !source.isFile()) throw new IOException("The staged APK is missing.");
                 String notes = item.optString("releaseNotes", "");
                 a.runOnUiThread(() -> {
-                    if (!alive() || !a.hasWindowFocus() || (!track.equals("recovery") && !track.equals(channel()))) return;
-                    boolean recovery = track.equals("recovery");
-                    AlertDialog prompt = panel(recovery ? "Restore Beta to 3.2.11?" : "Update OpenTV Beta?")
+                    if (!alive() || !a.hasWindowFocus()) return;
+                    AlertDialog prompt = panel("Update OpenTV Beta?")
                             .setMessage(BuildConfig.VERSION_NAME + "   →   " + version + "  (" + code + ")\n\n" + notes
                                     + "\n\nOnly Beta will change. The separate Stable app stays installed.")
-                            .setNegativeButton(recovery ? "Cancel" : "Later", null)
-                            .setPositiveButton(recovery ? "Verify and restore" : "Download and install",
-                                    (d, i) -> verify(source, hash, version, code)).show();
+                            .setNegativeButton("Later", null)
+                            .setPositiveButton("Download and install",
+                                    (d, i) -> verify(hash, version, code)).show();
                     prompt.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
                 });
             } catch (Exception ex) {
                 android.util.Log.w(TAG, "Check failed: " + ex.getClass().getSimpleName());
                 if (manual) a.runOnUiThread(() -> {
-                    if (alive()) Toast.makeText(a, track.equals("beta") ?
-                            "Could not check GitHub. Please try again." : ex.getMessage(), Toast.LENGTH_LONG).show();
+                    if (alive()) Toast.makeText(a, "Could not check GitHub. Please try again.", Toast.LENGTH_LONG).show();
                 });
             } finally {
                 busy.set(false);
@@ -187,7 +149,7 @@ final class ReleaseCenter {
         });
     }
 
-    private void verify(File source, String hash, String version, int code) {
+    private void verify(String hash, String version, int code) {
         if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) {
             panel("Allow installation")
                     .setMessage("Allow OpenTV Beta to install apps, then return to Software Update and try again.")
@@ -197,7 +159,7 @@ final class ReleaseCenter {
         }
         if (!busy.compareAndSet(false, true)) return;
         java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
-        AlertDialog progress = panel(source == null ? "Downloading OpenTV Beta…" : "Checking recovery…")
+        AlertDialog progress = panel("Downloading OpenTV Beta…")
                 .setMessage("Preparing the update…")
                 .setNegativeButton("Cancel", (d, i) -> cancelled.set(true))
                 .setOnCancelListener(d -> cancelled.set(true)).show();
@@ -205,7 +167,7 @@ final class ReleaseCenter {
             File apk = new File(a.getCacheDir(), "update.apk");
             try {
                 MessageDigest digest = MessageDigest.getInstance("SHA-256");
-                try (InputStream in = source == null ? github("OpenTV-beta.apk", hash) : new FileInputStream(source); OutputStream out = new FileOutputStream(apk)) {
+                try (InputStream in = github("OpenTV-beta.apk", hash); OutputStream out = new FileOutputStream(apk)) {
                     byte[] block = new byte[65536];
                     int n, total = 0, last = -1;
                     while ((n = in.read(block)) != -1) {

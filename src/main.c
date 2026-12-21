@@ -131,7 +131,11 @@ int main(int argc, char **argv) {
       if (ev.type == SDL_QUIT) { running = 0; break; }
       int lc = plat_lifecycle(&ev);
       if (lc == 1) gfx_still_reset();
-      if (ev.type == SDL_APP_WILLENTERBACKGROUND) { store_writes_wait(); store_flush(); }
+      if (ev.type == SDL_APP_WILLENTERBACKGROUND) {
+        player_checkpoint();
+        store_writes_wait();
+        store_flush();
+      }
       if (ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP) {
         int k = plat_map_key(&ev.key);
         /* Throttle held D-pad repeats so focus never runs away on fast scrolling */
@@ -170,6 +174,7 @@ int main(int argc, char **argv) {
     text_frame_begin();
     img_frame();
     app_tick(dt);
+    store_pump();
     gfx_begin(player_is_live_transparent() ? RGBA(0, 0, 0, 0) : RGB(10, 14, 24));
     app_draw();
     gfx_end();
@@ -187,6 +192,8 @@ int main(int argc, char **argv) {
     }
   }
 
+  player_checkpoint();
+  store_writes_wait();
   store_flush();
   SDL_GL_DeleteContext(ctx);
   SDL_DestroyWindow(win);

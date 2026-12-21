@@ -25,7 +25,7 @@ try {
     & "$sdk/build-tools/35.0.0/apksigner.bat" verify $apk
     if ($LASTEXITCODE) { throw 'Beta signature verification failed' }
     $out = New-Item -ItemType Directory -Force "../dist/$($info.version)"
-    $track = if ($info.version -like '*-recovery.*') { 'recovery' } elseif ($info.version -match '^\d+\.\d+\.\d+$') { 'stable' } else { 'beta' }
+    $track = if ($info.version -match '^\d+\.\d+\.\d+$') { 'stable' } else { 'beta' }
     $apkName = "OpenTV-$track.apk"
     Copy-Item $apk "$out/$apkName"
     [ordered]@{

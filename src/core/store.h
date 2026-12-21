@@ -19,6 +19,7 @@ void        store_remove(const char *key);
 unsigned    store_serial(void);    /* bumps on every change: a value read once stays good while it holds */
 void        store_flush(void);     /* writes now if dirty */
 void        store_pump(void);      /* writes a little after the last change; call per frame */
+void        store_checkpoint(void);/* writes now on the writer thread if dirty */
 
 /* file caches: bytes under a name (hashed from the key), with an age in seconds */
 unsigned char *cache_read(const char *key, long maxAgeSec, size_t *len);

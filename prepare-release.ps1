@@ -17,9 +17,8 @@ if ($LASTEXITCODE -or $revision -ne (git rev-parse HEAD) -or (git status --porce
     throw 'Use a clean checkout of the exact tested commit.'
 }
 $info = Get-Content pkg/appinfo-beta.json -Raw | ConvertFrom-Json
-$recovery = Get-Content ../opentv-recovery/pkg/appinfo-beta.json -Raw | ConvertFrom-Json
 $stable = Get-Content ../opentv-native/pkg/appinfo.json -Raw | ConvertFrom-Json
-if ($Code -le [Math]::Max([int]$info.versionCode,[int]$recovery.versionCode) -or
+if ($Code -le [int]$info.versionCode -or
     $Code -le $stable.versionCode -or [version]$Version -le [version]$stable.version) { throw 'Use a newer version and code.' }
 if (Test-Path $target) { throw 'Candidate already exists. No files overwritten.' }
 if (!$PSCmdlet.ShouldProcess($target, "Prepare local v$Version ($Code) from $revision")) { return }

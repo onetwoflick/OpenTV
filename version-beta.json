@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 138,
-  "versionName": "3.2.12-beta.8",
+  "versionCode": 140,
+  "versionName": "3.2.12-beta.9",
   "channel": "beta",
-  "releaseNotes": "See download progress and cancel future updates before installation.",
+  "releaseNotes": "Reliable Continue Watching progress saving every 30s, on pause, backgrounding and exit. Retired local recovery options while keeping GitHub Beta updates and Open Stable.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "e980a1eab16f88a9c23594f8ca5b0d781aa952f7e5ace42d961133d58e243ba4"
+  "sha256": "d8f5628d86e6bbf65e182967443e0011480092ac1464100f3bbc911047cb9ff4"
 }

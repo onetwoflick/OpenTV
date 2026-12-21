@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.12-beta.7",
-  "versionCode": 137,
-  "releaseNotes": "Automatic GitHub checks for OpenTV Beta with verified downloads.",
+  "version": "3.2.12-beta.8",
+  "versionCode": 138,
+  "releaseNotes": "See download progress and cancel future updates before installation.",
   "title": "OpenTV Beta"
 }

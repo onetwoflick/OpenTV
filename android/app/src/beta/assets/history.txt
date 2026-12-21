@@ -1,3 +1,6 @@
+3.2.12-beta.8  ·  138
+Download progress and cancellation for future Beta updates.
+
 3.2.12-beta.7  ·  137
 Check GitHub at startup or press OK on Software Update.
 

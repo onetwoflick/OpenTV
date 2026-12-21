@@ -196,21 +196,36 @@ final class ReleaseCenter {
             return;
         }
         if (!busy.compareAndSet(false, true)) return;
+        java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
         AlertDialog progress = panel(source == null ? "Downloading OpenTV Beta…" : "Checking recovery…")
-                .setMessage("Verifying the update before installation.").setCancelable(false).show();
+                .setMessage("Preparing the update…")
+                .setNegativeButton("Cancel", (d, i) -> cancelled.set(true))
+                .setOnCancelListener(d -> cancelled.set(true)).show();
         IO.execute(() -> {
             File apk = new File(a.getCacheDir(), "update.apk");
             try {
                 MessageDigest digest = MessageDigest.getInstance("SHA-256");
                 try (InputStream in = source == null ? github("OpenTV-beta.apk", hash) : new FileInputStream(source); OutputStream out = new FileOutputStream(apk)) {
                     byte[] block = new byte[65536];
-                    int n, total = 0;
+                    int n, total = 0, last = -1;
                     while ((n = in.read(block)) != -1) {
                         if ((total += n) > 64 * 1024 * 1024) throw new IOException("APK is too large.");
+                        if (cancelled.get()) throw new IOException("Cancelled");
+                        if (total / 524288 != last) {
+                            last = total / 524288;
+                            final int bytes = total;
+                            a.runOnUiThread(() -> {
+                                if (alive() && progress.isShowing())
+                                    progress.setMessage(String.format(Locale.ROOT, "%.1f MB received", bytes / 1000000.0));
+                            });
+                        }
                         digest.update(block, 0, n);
                         out.write(block, 0, n);
                     }
                 }
+                a.runOnUiThread(() -> {
+                    if (alive() && progress.isShowing()) progress.setMessage("Checking the update and signature…");
+                });
                 StringBuilder hex = new StringBuilder();
                 for (byte b : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", b));
                 if (!hex.toString().equalsIgnoreCase(hash)) throw new IOException("APK checksum mismatch.");
@@ -226,7 +241,7 @@ final class ReleaseCenter {
                     busy.set(false);
                     if (!alive()) return;
                     progress.dismiss();
-                    if (!MainActivity.inFront) return;
+                    if (cancelled.get() || !MainActivity.inFront) { apk.delete(); return; }
                     try { MainActivity.install(a, apk); }
                     catch (Exception e) { message("Installer unavailable", e.getMessage()); }
                 });
@@ -236,7 +251,7 @@ final class ReleaseCenter {
                     busy.set(false);
                     if (!alive()) return;
                     progress.dismiss();
-                    message("Installation stopped", ex.getMessage());
+                    if (!cancelled.get()) message("Installation stopped", ex.getMessage());
                 });
             }
         });

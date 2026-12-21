@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 135,
-  "versionName": "3.2.12-beta.6",
+  "versionCode": 138,
+  "versionName": "3.2.12-beta.8",
   "channel": "beta",
-  "releaseNotes": "Press OK to check for updates. Hold OK for advanced options.",
+  "releaseNotes": "See download progress and cancel future updates before installation.",
   "file": "OpenTV-beta.apk",
-  "sha256": "d965178d1f7be027cc6716b611e82f53362e8995f0db58de04724e7162915d4d",
-  "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk"
+  "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
+  "sha256": "e980a1eab16f88a9c23594f8ca5b0d781aa952f7e5ace42d961133d58e243ba4"
 }

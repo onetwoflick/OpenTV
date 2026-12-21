@@ -6,13 +6,22 @@ backups/v3.2.11-stable excludes private signing material. Never publish credenti
 
 ## On the TV
 
-In Beta, open Settings and select Software Update. A short OK checks the files
-staged on this device. Hold OK for about half a second and release for Advanced.
-The Beta and Stable tracks both target the Beta package. Open Stable launches
-the separate app. Restore replaces only Beta and requires confirmation.
-The recovery version uses the 3.2.11 settings layout. Use Settings > Advanced
-or Software Update in that build. Android may ask for install permission.
-No GitHub feed is enabled for Beta. The original app retains its old updater.
+The Beta track checks the public v3-development/version-beta.json at startup.
+Press OK on Software Update for an immediate check. Hold OK and release for
+Advanced. Approved local builds and recovery use the TV's local release inbox.
+Open Stable launches the separate app. The original app retains its own updater.
+The installer requires confirmation. If Android asks for install permission,
+allow OpenTV Beta and repeat the check. No token is included in the APK.
+
+## GitHub Beta distribution
+
+Run ./build-beta.ps1 and ./stage-release.ps1 -Manifest dist/<version>/version-beta.json
+without a serial to verify. Copy both OpenTV-beta.apk and version-beta.json from
+that same output directory to the repository root. Commit them together on
+v3-development with the tested source. Push only with user authorization.
+Verify the public manifest, APK digest and update prompt. Leave the production
+branch alone. Never put credentials in a feed URL. The version number must be
+higher than the installed build for Android to offer an update.
 
 ## Local development and recovery
 
@@ -24,14 +33,13 @@ and release tooling. Keep the two worktrees separate. Build one at a time.
 Both read signing settings from opentv-native. New worktrees need the ignored
 android/local.properties and src/core/sbkeys.h from the local setup.
 
-Reserve a higher code for recovery after each test build. After Beta 135
-and recovery 136 the next pair starts at 137 and 138. Update the suffix
+Reserve a higher code for recovery after each test build. After Beta 138 and recovery 139 the next pair starts at 140 and 141. Update the suffix
 of the recovery version to its code. Never overwrite an existing stable tag.
 The account and history storage format is unchanged. Future migrations must
 preserve old keys and be checked with a recovery build before release.
 
 Run ./stage-release.ps1 -Manifest <path-to-version-track.json> to verify only.
-Add -Serial <paired-ADB-serial> to stage a higher build. This transfers the APK
+For recovery or approved local builds add -Serial <paired-ADB-serial> to stage a higher build. This transfers the APK
 and manifest into the Beta app's external files directory, checks the transfer,
 and publishes the manifest last on that TV. It never starts installation.
 The app verifies the checksum, package, signer and version before the installer.

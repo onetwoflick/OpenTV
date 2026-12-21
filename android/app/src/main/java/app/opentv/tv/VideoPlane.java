@@ -345,6 +345,15 @@ public final class VideoPlane {
             if (idx < 0 || idx >= gs.size()) { if (tt == C.TRACK_TYPE_TEXT) p.setTrackTypeDisabled(tt, true); }
             else { p.setTrackTypeDisabled(tt, false); p.setOverrideForType(new TrackSelectionOverride(gs.get(idx).getMediaTrackGroup(), is.get(idx))); }
             selector.setParameters(p.build());
+            /* Switching audio tracks on MKV/AC3/DTS/TrueHD can leave the A/V clock out of sync (choppy video)
+               until a seek resets the renderers. Perform an in-place re-sync seek on VOD streams. */
+            if (tt == C.TRACK_TYPE_AUDIO && !live && hasMedia == 1) {
+                long at = Math.max(0, player.getCurrentPosition());
+                seeking = 1;
+                pos = at;
+                player.seekTo(at);
+                MainActivity.log("[video] audio track switched, re-synced at " + at + " ms");
+            }
         });
     }
     /* the picture's place: part (sx, sy, sw, sh) of the decoded frame shown in the rectangle (x, y, w, h), all as

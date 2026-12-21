@@ -96,6 +96,7 @@ static int home_key(int k) {
   int n = current_card_count();
   if (focusIdx >= n) focusIdx = 0;
   int cwN = home_cw_visible() ? cw_count() : 0;
+  if (cwN == 0) { inCw = 0; cwBtn = 0; }
 
   if (inCw && cwN > 0) {
     if (cwIdx >= cwN) cwIdx = cwN - 1;
@@ -227,6 +228,7 @@ static void home_draw(void) {
   if (focusIdx >= n) focusIdx = 0;
 
   int cwN = home_cw_visible() ? cw_count() : 0;
+  if (cwN == 0) { inCw = 0; cwBtn = 0; }
   float catOff = 0.0f;
   if (cwN > 0) {
     float cyHdr = 140.0f - scrollY;

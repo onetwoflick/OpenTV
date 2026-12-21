@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv",
-  "version": "3.2.10",
-  "versionCode": 127,
+  "version": "3.2.11",
+  "versionCode": 128,
   "vendor": "OpenTV",
   "type": "native",
   "title": "OpenTV",

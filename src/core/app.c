@@ -127,6 +127,7 @@ void topnav_select_mode(TopTab tab) {
   if (tab >= TAB_LIVE && tab <= TAB_FREE) {
     activeModeTab = tab;
     if (SCR != SCR_HOME) app_go(SCR_HOME, NULL, 1);
+    else if (screens[SCR_HOME] && screens[SCR_HOME]->enter) screens[SCR_HOME]->enter(NULL);
   } else if (tab == TAB_SEARCH) {
     app_go(SCR_SEARCH, NULL, 0);
   } else if (tab == TAB_SETTINGS) {

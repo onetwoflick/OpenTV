@@ -105,8 +105,8 @@ static void on_check_reply(int st, const unsigned char *body, size_t len, void *
 
 void update_check(int manual) {
 #ifdef OTV_BETA
-  // Local previews must never offer a production APK.
-  if (manual) toast("Local Beta - online updates disabled", 3000, "UPDATE");
+  extern void atv_call_int(const char *, int);
+  atv_call_int("releaseMenu", manual);
   return;
 #endif
   if (U.st == UPD_CHECKING || U.st == UPD_DOWNLOADING) {

@@ -167,6 +167,10 @@ public class MainActivity extends SDLActivity {
     private static String q(String s) { return org.json.JSONObject.quote(s); }
     private static void updSay(String status, int pct) { updateQ.add("{\"statusText\":" + q(status) + (pct >= 0 ? ",\"progress\":" + pct : "") + "}"); }
     private static void updFail(String why) { updateQ.add("{\"returnValue\":false,\"errorText\":" + q(why) + "}"); log("[update] " + why); }
+    public static void releaseMenu(int manual) {
+        MainActivity a = self;
+        if (a != null) a.runOnUiThread(() -> ReleaseCenter.open(a, manual != 0));
+    }
     public static void updateCancel(int unused) { updCancel = true; }
     /* the update asked for while the system's leave to install apps was still to be given: started once it is (onResume) */
     private static volatile String askUrl, askSha;
@@ -185,7 +189,7 @@ public class MainActivity extends SDLActivity {
     }
     /* Android TV's page for one app ("package:" link) shows "No apps can perform this action" (measured on Android TV 12):
        the list of all apps is opened instead, where this one is, "Not allowed" until switched */
-    private static void openInstallList(MainActivity a) {
+    static void openInstallList(MainActivity a) {
         String act = android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES;
         android.content.Intent[] tries = { new android.content.Intent(act), new android.content.Intent(act, Uri.parse("package:" + a.getPackageName())), new android.content.Intent(android.provider.Settings.ACTION_SETTINGS) };
         for (android.content.Intent i : tries) { try { a.startActivity(i); return; } catch (Throwable e) { } }
@@ -232,7 +236,7 @@ public class MainActivity extends SDLActivity {
        - Android 10 and up otherwise (an app in the back may not open a screen; the installer's answer is refused too,
          measured on Android 12): the system's install screen, which ends on Open. */
     static final String INSTALL_STATUS = BuildConfig.APPLICATION_ID + ".INSTALL_STATUS";
-    private static void install(final MainActivity a, File apk) throws IOException {
+    static void install(final MainActivity a, File apk) throws IOException {
         if (Build.VERSION.SDK_INT >= 29 && !android.provider.Settings.canDrawOverlays(a)) {
             android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_INSTALL_PACKAGE)
                 .setData(Uri.parse("content://" + ApkProvider.AUTH + "/update.apk"))
@@ -341,6 +345,8 @@ public class MainActivity extends SDLActivity {
                     a, android.R.style.Theme_Material_Dialog_Alert);
             android.widget.EditText input = new android.widget.EditText(builder.getContext());
             input.setSingleLine(true);
+            input.setFocusableInTouchMode(true);
+            input.setId(android.view.View.generateViewId());
             input.setSaveEnabled(false);
             input.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
                     android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS |
@@ -384,8 +390,33 @@ public class MainActivity extends SDLActivity {
                         done.performClick();
                     return true;
                 });
+                android.widget.Button cancel = dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE);
+                input.setNextFocusDownId(done.getId());
+                done.setNextFocusUpId(input.getId());
+                cancel.setNextFocusUpId(input.getId());
+                // TV AlertDialog may select the positive button during its first layout.
+                done.setFocusable(false);
+                cancel.setFocusable(false);
                 input.requestFocus();
+                input.getViewTreeObserver().addOnWindowFocusChangeListener(
+                        new android.view.ViewTreeObserver.OnWindowFocusChangeListener() {
+                    public void onWindowFocusChanged(boolean focused) {
+                        if (!focused) return;
+                        input.getViewTreeObserver().removeOnWindowFocusChangeListener(this);
+                        input.requestFocus();
+                        input.setSelection(input.length());
+                        done.setFocusable(true);
+                        cancel.setFocusable(true);
+                        ((android.view.inputmethod.InputMethodManager)a.getSystemService(INPUT_METHOD_SERVICE))
+                                .showSoftInput(input, 0);
+                    }
+                });
                 input.post(() -> {
+                    if (dialog.isShowing() && input.hasWindowFocus()) {
+                        input.requestFocus();
+                        done.setFocusable(true);
+                        cancel.setFocusable(true);
+                    }
                     if (dialog.isShowing() && input.hasFocus())
                         ((android.view.inputmethod.InputMethodManager)a.getSystemService(INPUT_METHOD_SERVICE))
                                 .showSoftInput(input, 0);

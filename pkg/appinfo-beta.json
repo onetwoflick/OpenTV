@@ -1,6 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.12-beta.4",
-  "versionCode": 132,
+  "version": "3.2.12-beta.5",
+  "versionCode": 133,
+  "releaseNotes": "Start editing in the text field. Choose an update track, read release notes or recover the 3.2.11 player.",
   "title": "OpenTV Beta"
 }

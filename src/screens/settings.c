@@ -371,7 +371,7 @@ static void settings_draw(void) {
   else snprintf(updAct, sizeof updAct, "Check for Updates");
 
 #ifdef OTV_BETA
-  snprintf(updAct, sizeof updAct, "Local Beta v%s  /  Manual install", update_current_ver());
+  snprintf(updAct, sizeof updAct, "Updates & recovery  /  v%s", update_current_ver());
 #endif
   const char *rLabels[8] = {
     "Default VOD Player",

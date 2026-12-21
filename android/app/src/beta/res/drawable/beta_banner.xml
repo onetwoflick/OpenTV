@@ -1,0 +1,11 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/tv_banner"/>
+    <item>
+        <vector android:width="160dp" android:height="90dp" android:viewportWidth="178" android:viewportHeight="100">
+            <group android:translateX="108" android:translateY="73">
+                <path android:fillColor="#FF912E" android:pathData="M5,0 H59 Q64,0 64,5 V17 Q64,22 59,22 H5 Q0,22 0,17 V5 Q0,0 5,0"/>
+                <path android:strokeColor="#151420" android:strokeWidth="2.6" android:strokeLineJoin="round" android:pathData="M7,5 H13 Q19,8 13,11 H7 H13 Q20,14 13,17 H7 Z M30,5 H21 V17 H30 M21,11 H29 M33,5 H44 M38.5,5 V18 M46,18 L51,5 H53 L58,18 M48,14 H56"/>
+            </group>
+        </vector>
+    </item>
+</layer-list>

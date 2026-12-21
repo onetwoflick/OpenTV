@@ -181,9 +181,13 @@ static int settings_key(int k) {
         store_set("sub_style", nxt);
         sound_play(SND_TOGGLE);
       } else if (rowRight == 6) {
+#ifdef OTV_BETA
+        update_check(1);
+#else
         const char *ch = update_channel();
         update_set_channel(strcmp(ch, "beta") == 0 ? "stable" : "beta");
         sound_play(SND_TOGGLE);
+#endif
       } else if (rowRight == 7) {
         if (update_state() == UPD_AVAIL) {
           update_start_install();
@@ -275,13 +279,20 @@ static void settings_draw(void) {
   const char *posVal = strcmp(posRaw, "6") == 0 ? "Low (6%)" : (strcmp(posRaw, "14") == 0 ? "High (14%)" : "Default (9%)");
   const char *styRaw = store_get("sub_style", "white_outline");
   const char *styVal = strcmp(styRaw, "yellow_outline") == 0 ? "Yellow / Outline" : (strcmp(styRaw, "white_box") == 0 ? "White / Soft Box" : "White / Outline");
+#ifdef OTV_BETA
+  const char *updCh = "Beta (local)";
+#else
   const char *updCh = strcmp(update_channel(), "beta") == 0 ? "Beta (v3-native)" : "Stable (main)";
+#endif
   const char *updMsg = update_status_msg();
   char updAct[128];
   if (update_state() == UPD_AVAIL) snprintf(updAct, sizeof updAct, "Install v%s Now", update_avail_ver());
   else if (updMsg && *updMsg) snprintf(updAct, sizeof updAct, "%s", updMsg);
   else snprintf(updAct, sizeof updAct, "Check for Updates");
 
+#ifdef OTV_BETA
+  snprintf(updAct, sizeof updAct, "Offline - v%s", update_current_ver());
+#endif
   const char *rLabels[8] = {
     "Default VOD Player",
     "Audio / DTS Mode",

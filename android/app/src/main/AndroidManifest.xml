@@ -57,7 +57,7 @@
 
         <provider
             android:name="app.opentv.tv.ApkProvider"
-            android:authorities="app.opentv.tv.apk"
+            android:authorities="${applicationId}.apk"
             android:exported="false"
             android:grantUriPermissions="true" />
 

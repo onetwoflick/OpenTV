@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.12-beta.12",
-  "versionCode": 143,
-  "releaseNotes": "Separate IMDb and TMDB rating badges on movie and series detail screens, matched by IMDb ID with progressive loading, 24h caching, numeric/string parsing and an optional Poster Rating Badges toggle in Settings.",
+  "version": "3.2.12-beta.13",
+  "versionCode": 144,
+  "releaseNotes": "Interactive Audio and Subtitle track panels with readable languages, codecs, channels, selected checkmarks, forced subtitle badges, unsupported-audio warnings and live subtitle size/position/style controls. Preserves audio re-sync.",
   "title": "OpenTV Beta"
 }

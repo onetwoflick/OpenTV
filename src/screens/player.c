@@ -4,6 +4,7 @@
 #include "core/checkpoint.h"
 #include "core/lineup.h"
 #include "core/stream_recovery.h"
+#include "core/track_panel.h"
 #include <SDL2/SDL.h>
 #include "core/keys.h"
 #include "core/store.h"
@@ -34,6 +35,11 @@ static Tween osdAlpha;
 static double osdHideAt = 0;
 static int osdVisible = 0;
 static int osdRow = 0; /* 0 = seekbar/live, 1 = VOD action dock */
+static int panelMode = 0; /* 0 = none, 1 = Audio, 2 = Subtitles */
+static int panelIdx = 0;
+static int panelScroll = 0;
+static VidTrack panelTracks[16];
+static int panelTrackCount = 0;
 static int dockIdx = 1; /* 1 = Play/Pause default */
 
 /* Direct channel number entry */
@@ -128,6 +134,7 @@ static void play_item_internal(const OtvItem *item, const OtvItem *source, const
   }
 
   pOpen = 1;
+  panelMode = 0;
   osdRow = 0;
   dockIdx = 1;
   speedIdx = 2;
@@ -182,6 +189,7 @@ void player_play_episode(const char *seriesTitle, const OtvEpisode *ep, const ch
   snprintf(curSub, sizeof curSub, "S%02d E%02d - %s", ep->season, ep->epNum, ep->title);
 
   pOpen = 1;
+  panelMode = 0;
   osdRow = 0;
   dockIdx = 1;
   speedIdx = 2;
@@ -210,6 +218,7 @@ void player_close(void) {
   player_checkpoint();
   pendingSeekSec = 0.0;
   pOpen = 0;
+  panelMode = 0;
   osdVisible = 0;
   numLen = 0;
   numBuf[0] = 0;
@@ -221,7 +230,7 @@ void player_close(void) {
 }
 
 int player_is_open(void) { return pOpen; }
-int player_is_idle(void) { return pOpen && !osdVisible && osdAlpha.v < 0.01f && video_state() == VID_PLAYING; }
+int player_is_idle(void) { return pOpen && panelMode == 0 && !osdVisible && osdAlpha.v < 0.01f && video_state() == VID_PLAYING; }
 int player_open(void) { return pOpen; }
 int player_is_live_transparent(void) { return pOpen; }
 
@@ -264,43 +273,195 @@ static void tune_channel_number(int num) {
   zap_channel(0);
 }
 
-static void cycle_audio(void) {
-  VidTrack tr[16];
-  int n = video_audio_tracks(tr, 16);
-  if (n <= 1) {
-    toast(n == 1 ? "Only 1 audio track" : "No audio tracks", 2000, "AUDIO");
+static void open_audio_panel(void) {
+  panelTrackCount = video_audio_tracks(panelTracks, 16);
+  if (panelTrackCount <= 0) {
+    toast("No audio tracks", 2000, "AUDIO");
     return;
   }
   int cur = video_audio_current();
-  int nextPos = 0;
-  for (int i = 0; i < n; i++) {
-    if (tr[i].idx == cur) { nextPos = (i + 1) % n; break; }
+  panelIdx = 0;
+  for (int i = 0; i < panelTrackCount; i++) {
+    if (panelTracks[i].idx == cur) { panelIdx = i; break; }
   }
-  video_select_audio(tr[nextPos].idx);
-  char msg[128];
-  snprintf(msg, sizeof msg, "Audio: %s (%s)", tr[nextPos].name[0] ? tr[nextPos].name : "Track",
-           tr[nextPos].lang[0] ? tr[nextPos].lang : "und");
-  toast(msg, 2400, "AUDIO");
+  panelScroll = (panelIdx >= 6) ? panelIdx - 5 : 0;
+  panelMode = 1;
+  show_osd(10.0f);
 }
 
-static void cycle_subs(void) {
-  VidTrack tr[16];
-  int n = video_text_tracks(tr, 16);
-  if (n <= 0) {
-    toast("No embedded subtitles", 2000, "SUBS");
-    return;
+static void open_subs_panel(void) {
+  panelTrackCount = video_text_tracks(panelTracks, 16);
+  panelIdx = (subPos >= 0 && subPos < panelTrackCount) ? (subPos + 1) : 0;
+  panelScroll = (panelIdx >= 6) ? panelIdx - 5 : 0;
+  panelMode = 2;
+  show_osd(10.0f);
+}
+
+static int panel_row_count(void) {
+  if (panelMode == 1) return panelTrackCount;
+  if (panelMode == 2) return 1 + panelTrackCount + 3; /* Off + tracks + Size/Pos/Style */
+  return 0;
+}
+
+static void panel_apply_style_row(int styleRow) {
+  if (styleRow == 0) {
+    const char *nxt = track_next_sub_size(store_get("sub_size", "100"));
+    store_set("sub_size", nxt);
+  } else if (styleRow == 1) {
+    const char *nxt = track_next_sub_pos(store_get("sub_pos", "9"));
+    store_set("sub_pos", nxt);
+  } else if (styleRow == 2) {
+    const char *nxt = track_next_sub_style(store_get("sub_style", "white_outline"));
+    store_set("sub_style", nxt);
   }
-  subPos++;
-  if (subPos >= n) {
-    subPos = -1;
-    video_select_text(-1);
-    toast("Subtitles: Off", 2000, "SUBS");
-  } else {
-    video_select_text(tr[subPos].idx);
-    char msg[128];
-    snprintf(msg, sizeof msg, "Subs: %s (%s)", tr[subPos].name[0] ? tr[subPos].name : "Track",
-             tr[subPos].lang[0] ? tr[subPos].lang : "und");
-    toast(msg, 2200, "SUBS");
+  sound_play(SND_TOGGLE);
+}
+
+static int panel_key(int k) {
+  int total = panel_row_count();
+  if (k == K_BACK) {
+    panelMode = 0;
+    show_osd(4.5f);
+    sound_play(SND_TAB);
+    return 1;
+  }
+  if (total <= 0) { panelMode = 0; return 1; }
+  if (k == K_UP) {
+    panelIdx = (panelIdx - 1 + total) % total;
+    if (panelIdx < panelScroll) panelScroll = panelIdx;
+    else if (panelIdx >= panelScroll + 7) panelScroll = panelIdx - 6;
+    show_osd(10.0f);
+    sound_focus();
+    return 1;
+  }
+  if (k == K_DOWN) {
+    panelIdx = (panelIdx + 1) % total;
+    if (panelIdx < panelScroll) panelScroll = panelIdx;
+    else if (panelIdx >= panelScroll + 7) panelScroll = panelIdx - 6;
+    show_osd(10.0f);
+    sound_focus();
+    return 1;
+  }
+  if (panelMode == 2 && (k == K_LEFT || k == K_RIGHT) && panelIdx >= 1 + panelTrackCount) {
+    panel_apply_style_row(panelIdx - (1 + panelTrackCount));
+    show_osd(10.0f);
+    return 1;
+  }
+  if (k == K_OK) {
+    if (panelMode == 1 && panelIdx >= 0 && panelIdx < panelTrackCount) {
+      const VidTrack *t = &panelTracks[panelIdx];
+      video_select_audio(t->idx); /* preserves VideoPlane.java re-sync seek */
+      char lfb[16], msg[128];
+      snprintf(msg, sizeof msg, "Audio: %s", track_lang_name(t->lang, lfb, sizeof lfb));
+      toast(msg, 2200, "AUDIO");
+      panelMode = 0;
+      show_osd(4.0f);
+      sound_play(SND_TOGGLE);
+    } else if (panelMode == 2) {
+      if (panelIdx == 0) {
+        subPos = -1;
+        video_select_text(-1);
+        toast("Subtitles: Off", 2000, "SUBS");
+        panelMode = 0;
+        show_osd(4.0f);
+        sound_play(SND_TOGGLE);
+      } else if (panelIdx <= panelTrackCount) {
+        subPos = panelIdx - 1;
+        const VidTrack *t = &panelTracks[subPos];
+        video_select_text(t->idx);
+        char lfb[16], msg[128];
+        snprintf(msg, sizeof msg, "Subs: %s%s", track_lang_name(t->lang, lfb, sizeof lfb),
+                 track_is_forced(t) ? " (Forced)" : "");
+        toast(msg, 2200, "SUBS");
+        panelMode = 0;
+        show_osd(4.0f);
+        sound_play(SND_TOGGLE);
+      } else {
+        panel_apply_style_row(panelIdx - (1 + panelTrackCount));
+        show_osd(10.0f);
+      }
+    }
+    return 1;
+  }
+  return 1;
+}
+
+static void draw_track_panel(void) {
+  if (panelMode == 0) return;
+  int total = panel_row_count();
+  if (total <= 0) return;
+
+  float pw = 560.0f;
+  float px = SB_W - pw - 64.0f;
+  int vis = total < 7 ? total : 7;
+  float py = 128.0f;
+  float ph = 92.0f + vis * 68.0f + 26.0f;
+
+  glass_draw(px, py, pw, ph, 24.0f, 0.96f, 1, 0, NULL);
+  text_draw(panelMode == 1 ? "Audio Tracks" : "Subtitles & Style",
+            px + 30.0f, py + 26.0f, 26, 700, ACC, 0, 0, ALIGN_LEFT);
+  text_draw("Back to close", px + pw - 30.0f, py + 32.0f, 16, 500, RGBA(148, 163, 184, 210), 0, 0, ALIGN_RIGHT);
+
+  int curAudio = (panelMode == 1) ? video_audio_current() : -1;
+  for (int v = 0; v < vis; v++) {
+    int idx = panelScroll + v;
+    if (idx >= total) break;
+    float ry = py + 84.0f + v * 68.0f;
+    int foc = (idx == panelIdx);
+
+    char left[160] = "";
+    char right[96] = "";
+    int active = 0;
+    int isForced = 0;
+    int isUnsup = 0;
+
+    if (panelMode == 1) {
+      const VidTrack *t = &panelTracks[idx];
+      char lfb[16];
+      snprintf(left, sizeof left, "%s", track_lang_name(t->lang, lfb, sizeof lfb));
+      int plays = video_audio_plays(t->idx);
+      isUnsup = (plays == 0);
+      track_format_audio_detail(t, plays, right, sizeof right);
+      active = (t->idx == curAudio);
+    } else if (idx == 0) {
+      snprintf(left, sizeof left, "Off");
+      active = (subPos < 0);
+    } else if (idx <= panelTrackCount) {
+      const VidTrack *t = &panelTracks[idx - 1];
+      char lfb[16];
+      snprintf(left, sizeof left, "%s", track_lang_name(t->lang, lfb, sizeof lfb));
+      isForced = track_is_forced(t);
+      track_format_sub_detail(t, right, sizeof right);
+      active = (subPos == idx - 1);
+    } else {
+      int sr = idx - (1 + panelTrackCount);
+      if (sr == 0) {
+        snprintf(left, sizeof left, "Subtitle Size");
+        snprintf(right, sizeof right, "%s%%", store_get("sub_size", "100"));
+      } else if (sr == 1) {
+        snprintf(left, sizeof left, "Subtitle Position");
+        const char *pv = store_get("sub_pos", "9");
+        snprintf(right, sizeof right, "%s", !strcmp(pv, "6") ? "Low (6%)" : !strcmp(pv, "14") ? "High (14%)" : "Default (9%)");
+      } else {
+        snprintf(left, sizeof left, "Subtitle Style");
+        snprintf(right, sizeof right, "%s", track_style_label(store_get("sub_style", "white_outline")));
+      }
+    }
+
+    uint32_t bg = foc ? RGBA(30, 56, 86, 240) : (active ? RGBA(56, 189, 248, 36) : RGBA(20, 26, 40, 190));
+    uint32_t bd = foc ? ACC : (active ? RGBA(56, 189, 248, 170) : RGBA(255, 255, 255, 22));
+    gfx_rrect(px + 24.0f, ry, pw - 48.0f, 58.0f, 14.0f, bg);
+    gfx_ring(px + 24.0f, ry, pw - 48.0f, 58.0f, 14.0f, foc ? 2.0f : 1.0f, bd);
+
+    char label[200];
+    if (active) snprintf(label, sizeof label, "\xe2\x9c\x93  %s", left);
+    else snprintf(label, sizeof label, "%s", left);
+    text_draw(label, px + 44.0f, ry + 16.0f, 20, active || foc ? 700 : 600,
+              foc ? RGB(255, 255, 255) : (active ? ACC : RGB(226, 232, 240)), 0, 260.0f, ALIGN_LEFT);
+    if (right[0]) {
+      uint32_t rcol = isUnsup ? RGB(248, 113, 113) : (isForced ? RGB(245, 197, 24) : RGBA(203, 213, 225, 225));
+      text_draw(right, px + pw - 44.0f, ry + 18.0f, 17, 600, rcol, 0, 240.0f, ALIGN_RIGHT);
+    }
   }
 }
 
@@ -327,12 +488,10 @@ static void run_dock_action(int idx) {
       show_osd(4.0f);
       break;
     case 4:
-      cycle_audio();
-      show_osd(4.0f);
+      open_audio_panel();
       break;
     case 5:
-      cycle_subs();
-      show_osd(4.0f);
+      open_subs_panel();
       break;
     case 6:
       pendingSeekSec = 0.0;
@@ -364,6 +523,7 @@ void player_text(const char *utf8) {
 
 int player_key(int k) {
   if (!pOpen) return 0;
+  if (panelMode != 0) return panel_key(k);
 
   if (k == K_BACK) {
     if (!pIsLive && osdVisible && osdRow == 1) {
@@ -539,7 +699,7 @@ void player_tick(float dt) {
 
   /* Auto-hide OSD when playing */
   VidState st = video_state();
-  if (osdVisible && st == VID_PLAYING && app_now() >= osdHideAt) {
+  if (osdVisible && panelMode == 0 && st == VID_PLAYING && app_now() >= osdHideAt) {
     osdRow = 0;
     hide_osd();
   }
@@ -571,6 +731,7 @@ void player_draw(void) {
               18, 500, RGBA(203, 213, 225, 220), 0, 0, ALIGN_CENTER);
   }
 
+  if (panelMode != 0) { draw_track_panel(); return; }
   float a = osdAlpha.v;
   if (a < 0.01f) return;
 

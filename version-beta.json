@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 143,
-  "versionName": "3.2.12-beta.12",
+  "versionCode": 144,
+  "versionName": "3.2.12-beta.13",
   "channel": "beta",
-  "releaseNotes": "Separate IMDb and TMDB rating badges on movie and series detail screens, matched by IMDb ID with progressive loading, 24h caching, numeric/string parsing and an optional Poster Rating Badges toggle in Settings.",
+  "releaseNotes": "Interactive Audio and Subtitle track panels with readable languages, codecs, channels, selected checkmarks, forced subtitle badges, unsupported-audio warnings and live subtitle size/position/style controls. Preserves audio re-sync.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "4395918fd985f5e11b2198e4d0044621164b695bbd1fdd8d8a7275be9c5170a1"
+  "sha256": "a58a6f85cd08434081f3d4da5e04b07341cc5756005265a948580e89f880e4b5"
 }

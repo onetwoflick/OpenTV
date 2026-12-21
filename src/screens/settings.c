@@ -10,6 +10,9 @@
 #include "ui/text.h"
 #include "ui/sound.h"
 #include <SDL2/SDL.h>
+#ifdef OTV_BETA
+#include "platform/androidtv/atv.h"
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -83,7 +86,52 @@ static char *active_field_buf(size_t *cap) {
   return NULL;
 }
 
+#ifdef OTV_BETA
+/* Keep credentials in UTF-8 and apply a completed edit only on the SDL thread. */
+static int open_account_editor(void) {
+  size_t cap;
+  const char *value = active_field_buf(&cap);
+  JNIEnv *e = atv_env();
+  jmethodID show = atv_method(e, 0, "editAccount", "(I[BI)Z");
+  if (!show || !value) return 0;
+  jsize n = (jsize)strlen(value);
+  jbyteArray data = (*e)->NewByteArray(e, n);
+  if (!atv_check(e) || !data) return 0;
+  (*e)->SetByteArrayRegion(e, data, 0, n, (const jbyte *)value);
+  jboolean ok = (*e)->CallStaticBooleanMethod(e, atv_class(e, 0), show,
+                                             editingField, data, (jint)cap - 1);
+  (*e)->DeleteLocalRef(e, data);
+  return atv_check(e) && ok;
+}
+
+static void poll_account_editor(void) {
+  JNIEnv *e = atv_env();
+  static jmethodID take;
+  if (!take) take = atv_method(e, 0, "takeAccountEdit", "()[B");
+  if (!take) { editingField = -1; return; }
+  jbyteArray result = (*e)->CallStaticObjectMethod(e, atv_class(e, 0), take);
+  if (!atv_check(e) || !result) return;
+  jsize n = (*e)->GetArrayLength(e, result);
+  size_t cap;
+  char *dest = active_field_buf(&cap);
+  /* Empty array cancels. A field-index prefix permits saving an empty value. */
+  if (dest && n > 0 && (size_t)n <= cap) {
+    jbyte field;
+    (*e)->GetByteArrayRegion(e, result, 0, 1, &field);
+    if (field == editingField) {
+      (*e)->GetByteArrayRegion(e, result, 1, n - 1, (jbyte *)dest);
+      dest[n - 1] = 0;
+    }
+  }
+  (*e)->DeleteLocalRef(e, result);
+  editingField = -1;
+}
+#endif
+
 static void settings_text(const char *utf8) {
+#ifdef OTV_BETA
+  return; /* The Android editor owns the complete edit, including paste. */
+#endif
   if (editingField < 0 || !utf8) return;
   size_t cap = 0;
   char *buf = active_field_buf(&cap);
@@ -94,6 +142,9 @@ static void settings_text(const char *utf8) {
 
 static int settings_key(int k) {
   if (editingField >= 0) {
+#ifdef OTV_BETA
+    return 1; /* The dialog owns navigation until Done or Cancel. */
+#endif
     if (k == K_DEL) {
       size_t cap = 0;
       char *buf = active_field_buf(&cap);
@@ -151,8 +202,15 @@ static int settings_key(int k) {
     if (colIdx == 0) {
       if (rowLeft <= 2) {
         editingField = rowLeft;
+#ifdef OTV_BETA
+        if (!open_account_editor()) {
+          editingField = -1;
+          toast("Could not open keyboard", 2500, "ERROR");
+        }
+#else
         editorOpenedAt = SDL_GetTicks();
         SDL_StartTextInput();
+#endif
       } else if (rowLeft == 3 && !connecting) {
         connecting = 1;
         snprintf(statusMsg, sizeof statusMsg, "Authenticating...");
@@ -222,6 +280,9 @@ static int settings_key(int k) {
 
 static void settings_tick(float dt) {
   (void)dt;
+#ifdef OTV_BETA
+  if (editingField >= 0) { poll_account_editor(); return; }
+#endif
   char pbuf[256];
   int nseq = httpd_typed(phoneSeq, pbuf, sizeof pbuf);
   if (nseq > phoneSeq) {

@@ -320,6 +320,83 @@ public class MainActivity extends SDLActivity {
 
     /* ---- the remote: the keys the app uses go to it first (Back never closes the app behind its back; the colour and
        channel keys, Menu and the media keys reach it whatever SDL knows of them). Volume, Home and the rest stay Android's. ---- */
+    // A separate dialog window lets the IME and Android handle D-pad, selection,
+    // composition and paste without SDLActivity intercepting the same key.
+    private static final java.util.concurrent.atomic.AtomicReference<byte[]> accountEdit =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    public static byte[] takeAccountEdit() { return accountEdit.getAndSet(null); }
+
+    public static boolean editAccount(int field, byte[] initial, int limit) {
+        MainActivity a = self;
+        if (a == null || a.isFinishing() || a.isDestroyed()) return false;
+        accountEdit.set(null);
+        a.runOnUiThread(() -> {
+            if (a.isFinishing() || a.isDestroyed()) {
+                accountEdit.set(new byte[0]);
+                return;
+            }
+            String title = new String[]{"Server URL", "Username", "Password"}[field];
+            android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(
+                    a, android.R.style.Theme_Material_Dialog_Alert);
+            android.widget.EditText input = new android.widget.EditText(builder.getContext());
+            input.setSingleLine(true);
+            input.setSaveEnabled(false);
+            input.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                    android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS |
+                    (field == 2 ? android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD :
+                     field == 0 ? android.text.InputType.TYPE_TEXT_VARIATION_URI :
+                                  android.text.InputType.TYPE_TEXT_VARIATION_NORMAL));
+            input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE |
+                    android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI |
+                    android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+            input.setText(new String(initial, java.nio.charset.StandardCharsets.UTF_8));
+            input.setSelection(input.length());
+            int pad = Math.round(24 * a.getResources().getDisplayMetrics().density);
+            android.widget.FrameLayout body = new android.widget.FrameLayout(builder.getContext());
+            body.setPadding(pad, pad / 2, pad, 0);
+            body.addView(input, -1, -2);
+            android.app.AlertDialog dialog = builder.setTitle(title)
+                    .setView(body)
+                    .setNegativeButton("Cancel", null).setPositiveButton("Done", null).create();
+            dialog.setOnDismissListener(d -> accountEdit.compareAndSet(null, new byte[0]));
+            android.view.Window window = dialog.getWindow();
+            // Password text is masked by the input type, including in scrcpy.
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE |
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            dialog.setOnShowListener(d -> {
+                android.widget.Button done = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+                done.setOnClickListener(v -> {
+                    byte[] text = input.getText().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    if (text.length > limit) {
+                        input.setError("Maximum " + limit + " UTF-8 bytes");
+                        return;
+                    }
+                    byte[] result = new byte[text.length + 1];
+                    result[0] = (byte)field;
+                    System.arraycopy(text, 0, result, 1, text.length);
+                    accountEdit.set(result);
+                    dialog.dismiss();
+                });
+                input.setOnEditorActionListener((v, action, event) -> {
+                    if (action != android.view.inputmethod.EditorInfo.IME_ACTION_DONE && event == null) return false;
+                    if (event == null || (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0))
+                        done.performClick();
+                    return true;
+                });
+                input.requestFocus();
+                input.post(() -> {
+                    if (dialog.isShowing() && input.hasFocus())
+                        ((android.view.inputmethod.InputMethodManager)a.getSystemService(INPUT_METHOD_SERVICE))
+                                .showSoftInput(input, 0);
+                });
+            });
+            dialog.show();
+            window.setTitle("OpenTV Beta - " + title);
+        });
+        return true;
+    }
+
     static native void nativeTvKey(int code, boolean down, int repeat);
     private static boolean appKey(int k) {
         switch (k) {
@@ -342,7 +419,7 @@ public class MainActivity extends SDLActivity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
-        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && e.getDevice() != null && e.getDevice().getKeyboardType() == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
+        if (!mScreenKeyboardShown && e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && e.getDevice() != null && e.getDevice().getKeyboardType() == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
             int u = e.getUnicodeChar(); if (typedQ.size() < 64) {   /* (a keyboard's letters, digits, space: KEYCODE_DEL goes directly via appKey) */
                 if (u > 0 && (Character.isLetterOrDigit(u) || u == ' ')) typedQ.add(new String(Character.toChars(u))); }
         }

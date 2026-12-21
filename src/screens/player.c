@@ -36,7 +36,8 @@ static Tween osdAlpha;
 static double osdHideAt = 0;
 static int osdVisible = 0;
 static int osdRow = 0; /* 0 = seekbar/live, 1 = VOD action dock */
-static int panelMode = 0; /* 0 = none, 1 = Audio, 2 = Subtitles, 3 = Playback Info */
+static int panelMode = 0; /* 0 = none, 1 = Audio, 2 = Subtitles menu, 3 = Info, 4 = Subtitle Languages */
+static int lastOsdOpenSent = -1;
 static int panelIdx = 0;
 static int panelScroll = 0;
 static VidTrack panelTracks[16];
@@ -264,6 +265,7 @@ void player_close(void) {
   numLen = 0;
   numBuf[0] = 0;
   tween_set(&osdAlpha, 0.0f);
+  if (lastOsdOpenSent != 0) { video_set_osd_open(0); lastOsdOpenSent = 0; }
   video_unload();
   lineup_clear(&liveLineup);
   recovery_reset(&recovery, 0, 1, 0, 0);
@@ -337,15 +339,24 @@ static void open_audio_panel(void) {
 
 static void open_subs_panel(void) {
   panelTrackCount = video_text_tracks(panelTracks, 16);
+  panelIdx = 0;
+  panelScroll = 0;
+  panelMode = 2;
+  show_osd(10.0f);
+}
+
+static void open_subs_lang_panel(void) {
+  panelTrackCount = video_text_tracks(panelTracks, 16);
   panelIdx = (subPos >= 0 && subPos < panelTrackCount) ? (subPos + 1) : 0;
   panelScroll = (panelIdx >= 6) ? panelIdx - 5 : 0;
-  panelMode = 2;
+  panelMode = 4;
   show_osd(10.0f);
 }
 
 static int panel_row_count(void) {
   if (panelMode == 1) return panelTrackCount;
-  if (panelMode == 2) return 1 + panelTrackCount + 3; /* Off + tracks + Size/Pos/Style */
+  if (panelMode == 2) return 4; /* Language + Size + Position + Style */
+  if (panelMode == 4) return 1 + panelTrackCount; /* Off + subtitle tracks */
   return 0;
 }
 
@@ -366,6 +377,14 @@ static void panel_apply_style_row(int styleRow) {
 static int panel_key(int k) {
   int total = panel_row_count();
   if (k == K_BACK) {
+    if (panelMode == 4) {
+      panelMode = 2;
+      panelIdx = 0;
+      panelScroll = 0;
+      show_osd(10.0f);
+      sound_play(SND_TAB);
+      return 1;
+    }
     panelMode = 0;
     show_osd(4.5f);
     sound_play(SND_TAB);
@@ -389,8 +408,8 @@ static int panel_key(int k) {
     sound_focus();
     return 1;
   }
-  if (panelMode == 2 && (k == K_LEFT || k == K_RIGHT) && panelIdx >= 1 + panelTrackCount) {
-    panel_apply_style_row(panelIdx - (1 + panelTrackCount));
+  if (panelMode == 2 && (k == K_LEFT || k == K_RIGHT) && panelIdx >= 1) {
+    panel_apply_style_row(panelIdx - 1);
     show_osd(10.0f);
     return 1;
   }
@@ -406,12 +425,17 @@ static int panel_key(int k) {
       sound_play(SND_TOGGLE);
     } else if (panelMode == 2) {
       if (panelIdx == 0) {
+        open_subs_lang_panel();
+        sound_play(SND_TOGGLE);
+      } else {
+        panel_apply_style_row(panelIdx - 1);
+        show_osd(10.0f);
+      }
+    } else if (panelMode == 4) {
+      if (panelIdx == 0) {
         subPos = -1;
         video_select_text(-1);
         toast("Subtitles: Off", 2000, "SUBS");
-        panelMode = 0;
-        show_osd(4.0f);
-        sound_play(SND_TOGGLE);
       } else if (panelIdx <= panelTrackCount) {
         subPos = panelIdx - 1;
         const VidTrack *t = &panelTracks[subPos];
@@ -420,13 +444,10 @@ static int panel_key(int k) {
         snprintf(msg, sizeof msg, "Subs: %s%s", track_lang_name(t->lang, lfb, sizeof lfb),
                  track_is_forced(t) ? " (Forced)" : "");
         toast(msg, 2200, "SUBS");
-        panelMode = 0;
-        show_osd(4.0f);
-        sound_play(SND_TOGGLE);
-      } else {
-        panel_apply_style_row(panelIdx - (1 + panelTrackCount));
-        show_osd(10.0f);
       }
+      panelMode = 0;
+      show_osd(4.0f);
+      sound_play(SND_TOGGLE);
     }
     return 1;
   }
@@ -501,7 +522,7 @@ static void draw_track_panel(void) {
   float ph = 92.0f + vis * 68.0f + 26.0f;
 
   glass_draw(px, py, pw, ph, 24.0f, 0.96f, 1, 0, NULL);
-  text_draw(panelMode == 1 ? "Audio Tracks" : "Subtitles & Style",
+  text_draw(panelMode == 1 ? "Audio Tracks" : (panelMode == 4 ? "Subtitle Languages" : "Subtitles & Style"),
             px + 30.0f, py + 26.0f, 26, 700, ACC, 0, 0, ALIGN_LEFT);
   text_draw("Back to close", px + pw - 30.0f, py + 32.0f, 16, 500, RGBA(148, 163, 184, 210), 0, 0, ALIGN_RIGHT);
 
@@ -526,28 +547,39 @@ static void draw_track_panel(void) {
       isUnsup = (plays == 0);
       track_format_audio_detail(t, plays, right, sizeof right);
       active = (t->idx == curAudio);
-    } else if (idx == 0) {
-      snprintf(left, sizeof left, "Off");
-      active = (subPos < 0);
-    } else if (idx <= panelTrackCount) {
-      const VidTrack *t = &panelTracks[idx - 1];
-      char lfb[16];
-      snprintf(left, sizeof left, "%s", track_lang_name(t->lang, lfb, sizeof lfb));
-      isForced = track_is_forced(t);
-      track_format_sub_detail(t, right, sizeof right);
-      active = (subPos == idx - 1);
-    } else {
-      int sr = idx - (1 + panelTrackCount);
-      if (sr == 0) {
+    } else if (panelMode == 2) {
+      if (idx == 0) {
+        snprintf(left, sizeof left, "Language");
+        if (subPos >= 0 && subPos < panelTrackCount) {
+          char lfb[16];
+          const VidTrack *t = &panelTracks[subPos];
+          snprintf(right, sizeof right, "%s%s  >", track_lang_name(t->lang, lfb, sizeof lfb),
+                   track_is_forced(t) ? " (Forced)" : "");
+        } else {
+          snprintf(right, sizeof right, "Off  >");
+        }
+      } else if (idx == 1) {
         snprintf(left, sizeof left, "Subtitle Size");
         snprintf(right, sizeof right, "%s%%", store_get("sub_size", "100"));
-      } else if (sr == 1) {
+      } else if (idx == 2) {
         snprintf(left, sizeof left, "Subtitle Position");
         const char *pv = store_get("sub_pos", "9");
         snprintf(right, sizeof right, "%s", !strcmp(pv, "6") ? "Low (6%)" : !strcmp(pv, "14") ? "High (14%)" : "Default (9%)");
       } else {
         snprintf(left, sizeof left, "Subtitle Style");
         snprintf(right, sizeof right, "%s", track_style_label(store_get("sub_style", "white_outline")));
+      }
+    } else if (panelMode == 4) {
+      if (idx == 0) {
+        snprintf(left, sizeof left, "Off");
+        active = (subPos < 0);
+      } else if (idx <= panelTrackCount) {
+        const VidTrack *t = &panelTracks[idx - 1];
+        char lfb[16];
+        snprintf(left, sizeof left, "%s", track_lang_name(t->lang, lfb, sizeof lfb));
+        isForced = track_is_forced(t);
+        track_format_sub_detail(t, right, sizeof right);
+        active = (subPos == idx - 1);
       }
     }
 
@@ -845,6 +877,15 @@ void player_tick(float dt) {
     numLen = 0;
     numBuf[0] = 0;
     tune_channel_number(n);
+  }
+
+  /* Keep Android SubtitleView clipped cleanly above the bottom seek bar when OSD is open */
+  {
+    int osdOpenNow = (!pIsLive && panelMode == 0 && (osdVisible || osdAlpha.v > 0.12f)) ? 1 : 0;
+    if (osdOpenNow != lastOsdOpenSent) {
+      lastOsdOpenSent = osdOpenNow;
+      video_set_osd_open(osdOpenNow);
+    }
   }
 
   /* Auto-hide OSD when playing */

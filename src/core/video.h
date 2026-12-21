@@ -58,6 +58,7 @@ void   video_plane_again(void);   /* the same window or crop sent to the TV agai
 int    video_set_crop(int sx, int sy, int sw, int sh, float dx, float dy, float dw, float dh);
 void   video_set_surface(int w, int h);      /* the drawable's size: the plane's rectangle is read in its pixels */
 void   video_set_aspect(int mode);           /* 0 = Auto (PAR), 1 = 16:9 Fill, 2 = Zoom */
+void   video_set_osd_open(int open);         /* 1 when bottom seek bar / OSD is open (clips subtitles under it) */
 int    video_audio_unsupported(void);        /* 1 when the TV plays the picture but not this audio track */
 int    video_edge_colors(uint32_t *out4); /* the picture's left, top, right, bottom colours (0xffRRGGBB) when the platform can see its frames; 0 when not (a TV's hardware plane) */
 void   video_pump(void);                     /* delivers the platform's events; call per frame */

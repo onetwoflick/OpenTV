@@ -1,11 +1,11 @@
 {
-  "versionCode": 128,
-  "versionName": "3.2.11",
+  "versionCode": 145,
+  "versionName": "3.2.12",
   "appName": "OpenTV",
   "channel": "v3-native",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/OpenTV-v3.apk",
-  "sha256": "141809c07aaf6b6739247cf48bf064b9f7b9751206382c3d0725529cfa7e74d8",
+  "sha256": "7ea8e70072ab9bfdb23d3e6d0db6b88e2e526f6c2555affb1f401ac8e66cb3f3",
   "githubUrl": "https://github.com/onetwoflick/OpenTV/tree/v3-native",
-  "releaseDate": "2026-12-11",
-  "releaseNotes": "OpenTV v3.2.11 restores the Live TV focus highlight and resynchronizes audio and video after switching audio tracks."
+  "releaseDate": "2026-12-21",
+  "releaseNotes": "OpenTV v3.2.12: Reliable Continue Watching checkpoints (30s, pause, background, exit), dynamic Live TV lineups (no 512 cap), smart stream recovery & backup failover, separate IMDb/TMDB ratings with series support and caching, optional poster badges, Android EditText account dialogs, and simplified updater."
 }

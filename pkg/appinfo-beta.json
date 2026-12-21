@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.12-beta.12",
-  "versionCode": 143,
-  "releaseNotes": "Separate IMDb and TMDB rating badges on movie and series detail screens, matched by IMDb ID with progressive loading, 24h caching, numeric/string parsing and an optional Poster Rating Badges toggle in Settings.",
+  "version": "3.2.12",
+  "versionCode": 145,
+  "releaseNotes": "OpenTV v3.2.12: Reliable Continue Watching checkpoints (30s, pause, background, exit), dynamic Live TV lineups (no 512 cap), smart stream recovery & backup failover, separate IMDb/TMDB ratings with series support and caching, optional poster badges, Android EditText account dialogs, and simplified updater.",
   "title": "OpenTV Beta"
 }

@@ -17,8 +17,14 @@ static OtvConfig cfg;
 static int editingField = -1; /* 0=url, 1=user, 2=pass */
 static int colIdx = 0;        /* 0=IPTV Account, 1=Playback & Updates */
 static int rowLeft = 0;       /* 0=url, 1=user, 2=pass, 3=Connect, 4=Disconnect */
-static int rowRight = 0;      /* 0..7 right panel items */
-static int scrollRight = 0;   /* top visible row in right panel */
+#ifdef OTV_BETA
+/* All rows fit on screen. The local Beta has no channel switch. */
+enum { FIRST_RIGHT = -1, LAST_RIGHT = 5, VISIBLE_RIGHT = 7, QR_OFFSET = 192 };
+#else
+enum { FIRST_RIGHT = 0, LAST_RIGHT = 7, VISIBLE_RIGHT = 4, QR_OFFSET = 0 };
+#endif
+static int rowRight = FIRST_RIGHT;
+static int scrollRight = FIRST_RIGHT;   /* top visible row in right panel */
 
 static int connecting = 0;
 static int phoneSeq = 0;
@@ -115,7 +121,7 @@ static int settings_key(int k) {
 
   if (k == K_UP) {
     if (colIdx == 0 && rowLeft > 0) { rowLeft--; sound_focus(); return 1; }
-    if (colIdx == 1 && rowRight > 0) {
+    if (colIdx == 1 && rowRight > FIRST_RIGHT) {
       rowRight--;
       if (rowRight < scrollRight) scrollRight = rowRight;
       sound_focus();
@@ -126,9 +132,9 @@ static int settings_key(int k) {
   }
   if (k == K_DOWN) {
     if (colIdx == 0 && rowLeft < 4) { rowLeft++; sound_focus(); return 1; }
-    if (colIdx == 1 && rowRight < 7) {
+    if (colIdx == 1 && rowRight < LAST_RIGHT) {
       rowRight++;
-      if (rowRight >= scrollRight + 4) scrollRight = rowRight - 3;
+      if (rowRight >= scrollRight + VISIBLE_RIGHT) scrollRight = rowRight - VISIBLE_RIGHT + 1;
       sound_focus();
       return 1;
     }
@@ -151,6 +157,12 @@ static int settings_key(int k) {
         toast("IPTV Disconnected", 2200, "IPTV");
       }
     } else {
+#ifdef OTV_BETA
+      if (rowRight == FIRST_RIGHT) {
+        update_check(1);
+        return 1;
+      }
+#endif
       if (rowRight == 0) {
         const char *cur = store_get("default_player", "exo");
         store_set("default_player", strcmp(cur, "vlc") == 0 ? "exo" : "vlc");
@@ -260,7 +272,7 @@ static void settings_draw(void) {
   }
 
   /* Right Panel: Playback, Auto-Update & Companion QR */
-  float rx = 950.0f, ry = 196.0f, rw = 898.0f, rh = 560.0f;
+  float rx = 950.0f, ry = 196.0f, rw = 898.0f, rh = 560.0f + QR_OFFSET;
   glass_draw(rx, ry, rw, rh, 22.0f, 1.0f, 0, 0, NULL);
 
   char panelTitle[96];
@@ -291,7 +303,7 @@ static void settings_draw(void) {
   else snprintf(updAct, sizeof updAct, "Check for Updates");
 
 #ifdef OTV_BETA
-  snprintf(updAct, sizeof updAct, "Offline - v%s", update_current_ver());
+  snprintf(updAct, sizeof updAct, "Local Beta v%s  /  Manual install", update_current_ver());
 #endif
   const char *rLabels[8] = {
     "Default VOD Player",
@@ -306,14 +318,15 @@ static void settings_draw(void) {
   const char *rVals[8] = { defPl, dtsVal, bufVal, szVal, posVal, styVal, updCh, updAct };
 
   char pageHint[32];
-  snprintf(pageHint, sizeof pageHint, "%d / 8", rowRight + 1);
+  snprintf(pageHint, sizeof pageHint, "%d / %d", rowRight - FIRST_RIGHT + 1, LAST_RIGHT - FIRST_RIGHT + 1);
   text_draw(pageHint, rx + rw - 32.0f, ry + 30.0f, 18, 600, RGBA(148, 163, 184, 180), 0, 0, ALIGN_RIGHT);
 
-  for (int v = 0; v < 4; v++) {
-    int i = scrollRight + v;
+  for (int v = 0; v < VISIBLE_RIGHT; v++) {
+    int row = scrollRight + v;
+    int i = row == -1 ? 7 : row;
     if (i >= 8) break;
     float iy = ry + 78.0f + v * 64.0f;
-    int foc = (!topNav.active && colIdx == 1 && rowRight == i);
+    int foc = (!topNav.active && colIdx == 1 && rowRight == row);
     gfx_rrect(rx + 32.0f, iy, rw - 64.0f, 54.0f, 14.0f, foc ? RGBA(30, 48, 72, 230) : RGBA(20, 26, 40, 190));
     gfx_ring(rx + 32.0f, iy, rw - 64.0f, 54.0f, 14.0f, foc ? 1.8f : 1.0f, foc ? ACC : RGBA(255, 255, 255, 22));
     text_draw(rLabels[i], rx + 52.0f, iy + 14.0f, 20, 600, foc ? RGB(255, 255, 255) : RGB(226, 232, 240), 0, 0, ALIGN_LEFT);
@@ -321,6 +334,7 @@ static void settings_draw(void) {
   }
 
   /* Companion QR Code */
+  ry += QR_OFFSET;
   if (qrUrl[0]) {
     qr_draw(qrUrl, rx + 32.0f, ry + 346.0f, 180.0f, 16.0f, 12.0f);
     text_draw("Phone Companion", rx + 234.0f, ry + 368.0f, 22, 700, RGB(255, 255, 255), 0, 0, ALIGN_LEFT);

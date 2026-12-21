@@ -1,0 +1,11 @@
+{
+  "applicationId": "app.opentv.tv.beta",
+  "appName": "OpenTV Beta",
+  "versionCode": 136,
+  "versionName": "3.2.11-recovery.136",
+  "channel": "recovery",
+  "releaseNotes": "Restore the v3.2.11 player and account UI inside Beta. Keeps Beta data and the local update menu. Stable is unaffected.",
+  "file": "OpenTV-recovery.apk",
+  "sha256": "e90300b3a01018f47f99d37e09b5752c859030070420df7fa8339076eb5bcf15",
+  "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-recovery/OpenTV-recovery.apk"
+}

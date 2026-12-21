@@ -5,8 +5,10 @@ plugins {
 def APP_ID = 'app.opentv.tv'
 def appInfo = new groovy.json.JsonSlurper().parse(file('../../pkg/appinfo.json'))
 
+def betaInfo = new groovy.json.JsonSlurper().parse(file('../../pkg/appinfo-beta.json'))
+
 def keyProps = new Properties()
-def keyPropsFile = rootProject.file('key.properties')
+def keyPropsFile = rootProject.file(findProperty('signingProperties') ?: 'key.properties')
 if (keyPropsFile.exists()) {
     keyProps.load(new FileInputStream(keyPropsFile))
 }
@@ -38,6 +40,23 @@ android {
         }
     }
 
+    buildFeatures { buildConfig true }
+    flavorDimensions 'edition'
+    productFlavors {
+        stable { dimension 'edition' }
+        beta {
+            dimension 'edition'
+            applicationIdSuffix '.beta'
+            versionName betaInfo.version
+            versionCode betaInfo.versionCode as int
+            externalNativeBuild {
+                cmake {
+                    cFlags '-DOTV_BETA=1', "-DOTV_BETA_NAME=${betaInfo.version}", "-DOTV_BETA_CODE=${betaInfo.versionCode}"
+                }
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -46,7 +65,7 @@ android {
     signingConfigs {
         release {
             if (relStoreFile) {
-                storeFile file(relStoreFile)
+                storeFile = new File(relStoreFile).isAbsolute() ? file(relStoreFile) : new File(keyPropsFile.parentFile, "app/$relStoreFile")
                 storePassword relStorePass
                 keyAlias relKeyAlias
                 keyPassword relKeyPass

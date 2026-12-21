@@ -1,0 +1,17 @@
+3.2.12-beta.5  ·  133
+Account fields take initial focus. Local updates, channel selection, release history and recovery.
+
+3.2.12-beta.4  ·  132
+Android account editor with Done and Cancel.
+
+3.2.12-beta.3  ·  131
+Enter repeat protection and search keyboard changes.
+
+3.2.12-beta.2  ·  130
+Software Update moved to the top of Settings.
+
+3.2.12-beta.1  ·  129
+Independent Beta app and data.
+
+3.2.11  ·  128  ·  Stable
+Live TV focus and audio switching fixes. Recovery uses this playback baseline.

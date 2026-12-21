@@ -11,7 +11,11 @@
 
 #define OTV_STR_(x) #x
 #define OTV_STR(x) OTV_STR_(x)
-#ifdef OTV_VER_NAME
+#ifdef OTV_BETA
+#undef OTV_VER_CODE
+#define OTV_VER_CODE OTV_BETA_CODE
+#define OTV_VER_STR OTV_STR(OTV_BETA_NAME)
+#elif defined(OTV_VER_NAME)
 #define OTV_VER_STR OTV_STR(OTV_VER_NAME)
 #else
 #define OTV_VER_STR "3.0.8"
@@ -100,6 +104,11 @@ static void on_check_reply(int st, const unsigned char *body, size_t len, void *
 }
 
 void update_check(int manual) {
+#ifdef OTV_BETA
+  extern void atv_call_int(const char *, int);
+  atv_call_int("releaseMenu", manual);
+  return;
+#endif
   if (U.st == UPD_CHECKING || U.st == UPD_DOWNLOADING) {
     if (manual && U.msg[0]) toast(U.msg, 2500, "UPDATE");
     return;

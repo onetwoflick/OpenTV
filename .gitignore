@@ -25,3 +25,4 @@ sbxk.h
 *.iml
 .DS_Store
 Thumbs.db
+build-local.log

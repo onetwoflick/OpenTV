@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.13-beta.16",
-  "versionCode": 149,
-  "releaseNotes": "Fix 4K TV show startup stall/reconnect loops with longer VOD grace periods and buffer-progress detection; sleek transparent floating player bar (no opaque slab, no resolution text on seek bar); full Onn Google TV remote support with D-pad + OK buttons for Live TV Fav/Aspect/Stream and TV Series Watched toggles.",
+  "version": "3.2.14",
+  "versionCode": 150,
+  "releaseNotes": "OpenTV v3.2.14: Fix 4K TV show startup stall/reconnect loops with longer VOD grace periods and buffer-progress detection; sleek transparent floating player bar (no opaque slab, no resolution text on seek bar); Live TV Favourites & Recent channels row; color-coded DV/4K/HDR/FHD quality badges; upgraded TV Series page with Watched tags, Resume progress bars, Next Up pill, and full Onn Google TV remote D-pad + OK support.",
   "title": "OpenTV Beta"
 }

@@ -1,11 +1,11 @@
 {
-  "versionCode": 152,
-  "versionName": "3.2.15",
+  "versionCode": 154,
+  "versionName": "3.2.16",
   "appName": "OpenTV",
   "channel": "v3-native",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/OpenTV-v3.apk",
-  "sha256": "1cc5cd0fed48447ee2faee52379f34daf53654d06fb87dd3e5cdaaec14c6f17f",
+  "sha256": "acd34f2b031e4ed3bda9cbed857a150685930774be953461d71b6e3aebbd225a",
   "githubUrl": "https://github.com/onetwoflick/OpenTV/tree/v3-native",
   "releaseDate": "2026-12-21",
-  "releaseNotes": "OpenTV v3.2.15: Fast-start VOD (redirect cache across MKV header/seek/resume, 1 MB initial probe chunk, 900ms startup buffer); much faster All Series catalogue loading (8-category parallel fetch + 2,000-item cap); Unfavourite/Favourite button on Live TV Recent & Favourites row; unified 7-row Settings layout with top Software Update and Poster Rating Badges toggle."
+  "releaseNotes": "OpenTV v3.2.16: Fix buffering regression (restore 16 MB chunks, 2.5s start / 5s rebuffer cushion while keeping redirect cache); un-cap All Series with progressive background wave loading; Continue Watching groups episodes per series, opens Details on Back from player, and adds a Details button; TV Series auto-focuses first unwatched episode."
 }

@@ -157,7 +157,7 @@ public final class VideoPlane {
         builtLiveBuf = liveBufMode;
         int minBufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 4000 : 2500) : 50000;
         int maxBufMs = live ? (liveBufMode == 0 ? 8000 : liveBufMode == 2 ? 25000 : 15000) : 150000;
-        int playBufMs = live ? (liveBufMode == 0 ? 750 : liveBufMode == 2 ? 1500 : 1000) : 1500;
+        int playBufMs = live ? (liveBufMode == 0 ? 750 : liveBufMode == 2 ? 1500 : 1000) : 900;
         int rebufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 3500 : 2000) : 4000;
         DefaultLoadControl lc = new DefaultLoadControl.Builder()
             .setBufferDurationsMs(minBufMs, maxBufMs, playBufMs, rebufMs)
@@ -492,7 +492,40 @@ public final class VideoPlane {
     /* Reads progressive VOD streams in 4 MB HTTP Range chunks so IPTV proxies/CDNs never throttle or stall
        a single long-lived open socket after 30-45 minutes. Transparently falls back to single stream if Range unsupported. */
     private static final class ChunkedVodDataSource extends BaseDataSource {
-        private static final long CHUNK_BYTES = 16L * 1024L * 1024L;
+        private static final long INITIAL_PROBE_BYTES = 1L * 1024L * 1024L;
+        private static final long CHUNK_BYTES = 8L * 1024L * 1024L;
+        private static final long REDIRECT_TTL_MS = 120_000L;
+        private static final Map<String, CachedRedirect> REDIRECT_CACHE = new java.util.LinkedHashMap<String, CachedRedirect>(16, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<String, CachedRedirect> e) { return size() > 16; }
+        };
+        private static final class CachedRedirect {
+            final Uri uri;
+            final long savedAtMs;
+            CachedRedirect(Uri uri, long savedAtMs) { this.uri = uri; this.savedAtMs = savedAtMs; }
+        }
+        private static Uri cachedRedirect(Uri orig) {
+            if (orig == null) return null;
+            String k = orig.toString();
+            synchronized (REDIRECT_CACHE) {
+                CachedRedirect cr = REDIRECT_CACHE.get(k);
+                if (cr == null) return null;
+                if (android.os.SystemClock.elapsedRealtime() - cr.savedAtMs > REDIRECT_TTL_MS) {
+                    REDIRECT_CACHE.remove(k);
+                    return null;
+                }
+                return cr.uri;
+            }
+        }
+        private static void saveRedirect(Uri orig, Uri fin) {
+            if (orig == null || fin == null || orig.equals(fin)) return;
+            synchronized (REDIRECT_CACHE) {
+                REDIRECT_CACHE.put(orig.toString(), new CachedRedirect(fin, android.os.SystemClock.elapsedRealtime()));
+            }
+        }
+        private static void dropRedirect(Uri orig) {
+            if (orig == null) return;
+            synchronized (REDIRECT_CACHE) { REDIRECT_CACHE.remove(orig.toString()); }
+        }
         private final HttpDataSource upstream;
         private DataSpec origSpec;
         private Uri resolvedUri;
@@ -523,7 +556,7 @@ public final class VideoPlane {
                 return res;
             }
             chunking = true;
-            resolvedUri = null;
+            resolvedUri = cachedRedirect(dataSpec.uri);
             curPos = dataSpec.position;
             totalSize = C.LENGTH_UNSET;
             long firstLen = openChunk();
@@ -537,7 +570,7 @@ public final class VideoPlane {
 
         private long openChunk() throws IOException {
             closeUpstream();
-            long reqLen = CHUNK_BYTES;
+            long reqLen = (curPos == 0 && totalSize == C.LENGTH_UNSET) ? INITIAL_PROBE_BYTES : CHUNK_BYTES;
             if (totalSize != C.LENGTH_UNSET) {
                 long left = totalSize - curPos;
                 if (left <= 0) { chunkRemaining = 0; return 0; }
@@ -549,7 +582,7 @@ public final class VideoPlane {
                 long got = upstream.open(chunkSpec);
                 upstreamOpened = true;
                 Uri finalUri = upstream.getUri();
-                if (finalUri != null) resolvedUri = finalUri;
+                if (finalUri != null) { resolvedUri = finalUri; saveRedirect(origSpec.uri, finalUri); }
                 Map<String, List<String>> hdrs = upstream.getResponseHeaders();
                 long parsedTotal = parseContentRangeTotal(hdrs);
                 if (parsedTotal > 0) {
@@ -571,7 +604,7 @@ public final class VideoPlane {
                     return 0;
                 }
                 if (resolvedUri != null && (e.responseCode == 403 || e.responseCode == 404 || e.responseCode == 410)) {
-                    resolvedUri = null;
+                    dropRedirect(origSpec.uri); resolvedUri = null;
                     DataSpec retrySpec = origSpec.buildUpon().setPosition(curPos).setLength(reqLen).build();
                     long got = upstream.open(retrySpec);
                     upstreamOpened = true;
@@ -641,7 +674,7 @@ public final class VideoPlane {
                 } catch (IOException e) {
                     closeUpstream();
                     chunkRemaining = 0;
-                    if (retry == 1) resolvedUri = null;
+                    if (retry == 1) { if (origSpec != null) dropRedirect(origSpec.uri); resolvedUri = null; }
                     if (retry == 2) throw e;
                     MainActivity.log("[video] chunk stall at " + (curPos / (1024 * 1024)) + " MB, reconnecting (" + (retry + 1) + ")");
                 }

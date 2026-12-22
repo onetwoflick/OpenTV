@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 149,
-  "versionName": "3.2.13-beta.16",
+  "versionCode": 151,
+  "versionName": "3.2.14-beta.17",
   "channel": "beta",
-  "releaseNotes": "Fix 4K TV show startup stall/reconnect loops with longer VOD grace periods and buffer-progress detection; sleek transparent floating player bar (no opaque slab, no resolution text on seek bar); full Onn Google TV remote support with D-pad + OK buttons for Live TV Fav/Aspect/Stream and TV Series Watched toggles.",
+  "releaseNotes": "Fast-start VOD (redirect cache across MKV header/seek/resume, 1 MB initial probe chunk, 900ms startup buffer); much faster All Series catalogue loading (8-category parallel fetch + 2,000-item cap); Unfavourite/Favourite button on Live TV Recent & Favourites row; unified 7-row Settings layout with Poster Rating Badges on both Stable and Beta.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "5c4f2776fc9be1d4e0c3b107ac86b2d44f59492b3fffdf5625f59bdad3043c30"
+  "sha256": "9e0837714a237b3ff63a55a9daa41f9d02d666e1bb10c6d3f262c3239775230c"
 }

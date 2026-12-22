@@ -21,12 +21,8 @@ static Uint32 editorOpenedAt;
 static int editingField = -1; /* 0=url, 1=user, 2=pass */
 static int colIdx = 0;        /* 0=IPTV Account, 1=Playback & Updates */
 static int rowLeft = 0;       /* 0=url, 1=user, 2=pass, 3=Connect, 4=Disconnect */
-#ifdef OTV_BETA
-/* All rows fit on screen. The local Beta has no channel switch. */
+/* Unified layout for both Beta and Stable: all 7 rows visible, Software Update at top. */
 enum { FIRST_RIGHT = -1, LAST_RIGHT = 6, VISIBLE_RIGHT = 7, QR_OFFSET = 192 };
-#else
-enum { FIRST_RIGHT = 0, LAST_RIGHT = 7, VISIBLE_RIGHT = 4, QR_OFFSET = 0 };
-#endif
 static int rowRight = FIRST_RIGHT;
 static int scrollRight = FIRST_RIGHT;   /* top visible row in right panel */
 
@@ -242,12 +238,11 @@ static int settings_key(int k) {
         toast("IPTV Disconnected", 2200, "IPTV");
       }
     } else {
-#ifdef OTV_BETA
       if (rowRight == FIRST_RIGHT) {
-        update_check(1);
+        if (update_state() == UPD_AVAIL) update_start_install();
+        else update_check(1);
         return 1;
       }
-#endif
       if (rowRight == 0) {
         const char *cur = store_get("default_player", "exo");
         store_set("default_player", strcmp(cur, "vlc") == 0 ? "exo" : "vlc");
@@ -278,14 +273,8 @@ static int settings_key(int k) {
         store_set("sub_style", nxt);
         sound_play(SND_TOGGLE);
       } else if (rowRight == 6) {
-#ifdef OTV_BETA
         store_set("poster_badges", strcmp(store_get("poster_badges", "off"), "on") == 0 ? "off" : "on");
         sound_play(SND_TOGGLE);
-#else
-        const char *ch = update_channel();
-        update_set_channel(strcmp(ch, "beta") == 0 ? "stable" : "beta");
-        sound_play(SND_TOGGLE);
-#endif
       } else if (rowRight == 7) {
         if (update_state() == UPD_AVAIL) {
           update_start_install();
@@ -380,11 +369,7 @@ static void settings_draw(void) {
   const char *posVal = strcmp(posRaw, "6") == 0 ? "Low (6%)" : (strcmp(posRaw, "14") == 0 ? "High (14%)" : "Default (9%)");
   const char *styRaw = store_get("sub_style", "white_outline");
   const char *styVal = strcmp(styRaw, "yellow_outline") == 0 ? "Yellow / Outline" : (strcmp(styRaw, "white_box") == 0 ? "White / Soft Box" : "White / Outline");
-#ifdef OTV_BETA
   const char *updCh = strcmp(store_get("poster_badges", "off"), "on") == 0 ? "On (Cached)" : "Off";
-#else
-  const char *updCh = strcmp(update_channel(), "beta") == 0 ? "Beta (v3-native)" : "Stable (main)";
-#endif
   const char *updMsg = update_status_msg();
   char updAct[128];
   if (update_state() == UPD_AVAIL) snprintf(updAct, sizeof updAct, "Install v%s Now", update_avail_ver());
@@ -401,11 +386,7 @@ static void settings_draw(void) {
     "Subtitle Size",
     "Subtitle Position",
     "Subtitle Style",
-#ifdef OTV_BETA
     "Poster Rating Badges",
-#else
-    "Auto-Update Channel",
-#endif
     "Software Update"
   };
   const char *rVals[8] = { defPl, dtsVal, bufVal, szVal, posVal, styVal, updCh, updAct };

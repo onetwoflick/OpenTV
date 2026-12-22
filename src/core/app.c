@@ -282,11 +282,27 @@ void app_init(void) {
   }
 }
 
+static int okHoldActive = 0;
+static int okHoldFired = 0;
+static double okHoldAt = 0.0;
+
 void app_key(int k, int down, int repeat) {
 #ifdef OTV_BETA
   extern int settings_update_press(int, int, int);
   if (SCR == SCR_SETTINGS && !player_is_open() && settings_update_press(k, down, repeat)) return;
 #endif
+  if (k == K_OK && SCR == SCR_HOME && !player_is_open() && !topNav.active) {
+    if (down && !repeat) {
+      okHoldActive = 1; okHoldFired = 0; okHoldAt = nowSec; return;
+    }
+    if (!down) {
+      int shouldClick = (okHoldActive && !okHoldFired);
+      okHoldActive = 0; okHoldFired = 0;
+      if (shouldClick && screens[SCR] && screens[SCR]->key) screens[SCR]->key(K_OK);
+      return;
+    }
+    return;
+  }
   if (!down) return;
   if (repeat && k == K_OK && (SCR == SCR_SETTINGS || SCR == SCR_SEARCH)) return;
   if (player_is_open() && player_key(k)) return;
@@ -304,6 +320,12 @@ void app_tick(float dt) {
   lastDt = dt > 0.001f && dt < 0.1f ? dt : 0.016f;
   nowSec += lastDt;
   frameNum++;
+  if (okHoldActive && !okHoldFired && nowSec - okHoldAt >= 0.55) {
+    okHoldFired = 1;
+    if (SCR == SCR_HOME && !player_is_open() && !topNav.active && screens[SCR] && screens[SCR]->key) {
+      screens[SCR]->key(K_LONG_OK);
+    }
+  }
   topnav_tick(lastDt);
   tween_tick(&toastState.a, lastDt);
   if (toastState.a.v > 0.01f && nowSec >= toastState.hideAt) {

@@ -142,6 +142,20 @@ static inline void lh_record_recent(const OtvItem *item, const char *streamUrl) 
   lh_save_arr("live_recents", g_recents, g_recCnt);
 }
 
+static inline int lh_remove_recent(const char *streamUrl) {
+  lh_ensure();
+  if (!streamUrl || !*streamUrl) return 0;
+  for (int i = 0; i < g_recCnt; i++) {
+    if (strcmp(g_recents[i].streamUrl, streamUrl) == 0) {
+      for (int j = i; j + 1 < g_recCnt; j++) g_recents[j] = g_recents[j + 1];
+      g_recCnt--;
+      lh_save_arr("live_recents", g_recents, g_recCnt);
+      return 1;
+    }
+  }
+  return 0;
+}
+
 static inline int lh_home_count(void) {
   lh_ensure();
   return g_favCnt + g_recCnt;

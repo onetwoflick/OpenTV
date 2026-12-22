@@ -113,16 +113,24 @@ static int home_key(int k) {
 
   if (inLh && lhN > 0) {
     if (lhIdx >= lhN) lhIdx = lhN - 1;
+    if (k == K_LONG_OK) {
+      lhBtn = (lhBtn == 0) ? 1 : 0;
+      sound_focus();
+      return 1;
+    }
     if (k == K_LEFT) {
-      if (lhIdx > 0) { lhIdx--; lhBtn = 0; sound_focus(); }
+      if (lhBtn == 2) { lhBtn = 1; sound_focus(); }
+      else if (lhIdx > 0) { lhIdx--; lhBtn = 0; sound_focus(); }
       return 1;
     }
     if (k == K_RIGHT) {
-      if (lhIdx + 1 < lhN) { lhIdx++; lhBtn = 0; sound_focus(); }
+      const LiveHistItem *lhCur = lh_home_get(lhIdx);
+      if (lhBtn == 1 && lhCur && !lhCur->isFav) { lhBtn = 2; sound_focus(); }
+      else if (lhIdx + 1 < lhN) { lhIdx++; lhBtn = 0; sound_focus(); }
       return 1;
     }
     if (k == K_UP) {
-      if (lhBtn == 1) { lhBtn = 0; sound_focus(); }
+      if (lhBtn >= 1) { lhBtn = 0; sound_focus(); }
       else { topnav_focus((int)activeModeTab); }
       return 1;
     }
@@ -142,6 +150,16 @@ static int home_key(int k) {
         snprintf(it.streamUrl, sizeof it.streamUrl, "%s", lh->streamUrl);
         it.streamId = lh->streamId;
         it.isXtream = 1;
+        if (lhBtn == 2 && !lh->isFav) {
+          lh_remove_recent(lh->streamUrl);
+          toast("Removed from Recents", 1800, "LIVE");
+          int rem = lh_home_count();
+          if (rem == 0) { inLh = 0; lhBtn = 0; }
+          else if (lhIdx >= rem) { lhIdx = rem - 1; }
+          lhBtn = 0;
+          sound_play(SND_TAB);
+          return 1;
+        }
         if (lhBtn == 1) {
           int fav = lh_toggle_fav(&it, lh->streamUrl);
           toast(fav ? "Added to Favourites" : "Removed from Favourites", 1800, "FAV");
@@ -162,6 +180,11 @@ static int home_key(int k) {
 
   if (inCw && cwN > 0) {
     if (cwIdx >= cwN) cwIdx = cwN - 1;
+    if (k == K_LONG_OK) {
+      cwBtn = (cwBtn == 0) ? 2 : 0; /* Hold OK jumps straight to Details (or toggles actions) */
+      sound_focus();
+      return 1;
+    }
     if (k == K_LEFT) {
       if (cwBtn == 3) { cwBtn = 2; sound_focus(); }
       else if (cwBtn == 2) { cwBtn = 1; sound_focus(); }
@@ -415,12 +438,21 @@ static void home_draw(void) {
         else gfx_ring(x, lY, lw, lhH, 18.0f, 1.0f, RGBA(148, 163, 184, 48));
         if (focAny) {
           float by = lY + lhH + 10.0f, bh = 38.0f;
-          int focB = (lhBtn == 1);
-          const char *bTxt = lh->isFav ? "\xe2\x98\x85 Unfavourite" : "\xe2\x98\x86 Favourite";
-          uint32_t bBg = focB ? (lh->isFav ? RGB(239, 68, 68) : ACC) : RGBA(255, 255, 255, 26);
-          uint32_t bFg = focB ? (lh->isFav ? RGB(255, 255, 255) : RGB(10, 14, 24)) : RGB(226, 232, 240);
-          gfx_rrect(x, by, lw, bh, 12.0f, bBg);
-          text_draw(bTxt, x + lw * 0.5f, by + 9.0f, 17, 700, bFg, 0, 0, ALIGN_CENTER);
+          if (lh->isFav) {
+            int focB = (lhBtn == 1);
+            gfx_rrect(x, by, lw, bh, 12.0f, focB ? RGB(239, 68, 68) : RGBA(255, 255, 255, 26));
+            text_draw("\xe2\x98\x85 Unfavourite", x + lw * 0.5f, by + 9.0f, 17, 700,
+                      focB ? RGB(255, 255, 255) : RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
+          } else {
+            float gap = 10.0f, b1w = lw * 0.54f, b2w = lw - b1w - gap, b2x = x + b1w + gap;
+            int focB1 = (lhBtn == 1), focB2 = (lhBtn == 2);
+            gfx_rrect(x, by, b1w, bh, 12.0f, focB1 ? ACC : RGBA(255, 255, 255, 26));
+            text_draw("\xe2\x98\x86 Favourite", x + b1w * 0.5f, by + 9.0f, 16, 700,
+                      focB1 ? RGB(10, 14, 24) : RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
+            gfx_rrect(b2x, by, b2w, bh, 12.0f, focB2 ? RGB(239, 68, 68) : RGBA(255, 255, 255, 26));
+            text_draw("Remove", b2x + b2w * 0.5f, by + 9.0f, 16, 700,
+                      focB2 ? RGB(255, 255, 255) : RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
+          }
         }
       }
     }

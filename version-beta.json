@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 155,
-  "versionName": "3.2.16-beta.19",
+  "versionCode": 157,
+  "versionName": "3.2.17-beta.20",
   "channel": "beta",
-  "releaseNotes": "Fix Continue Watching -> Details for TV series: persist seriesId in Continue Watching, strip episode suffix for TMDB/title matching, and fall back to resolving older entries from the browse pool so all seasons, episodes, and Play work identically to normal series pages.",
+  "releaseNotes": "Added native press-and-hold OK (550ms) across Home rows: hold OK on Recent & Favourites to Favourite/Unfavourite or Remove recent channels, and hold OK on Continue Watching to jump straight to Details/Restart/Remove. Also added a Remove button on Recent Live TV cards.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "a757c6f8a7075aff1bab758951eb2f16faf355a427a6c4ef049e36d0445054b6"
+  "sha256": "9524910440e1b716e3beb673852ada76e331ec96efdd22726f3203589de20483"
 }

@@ -1,3 +1,6 @@
+3.2.17-beta.20  ·  157
+Added native press-and-hold OK (550ms) across Home rows: hold OK on Recent & Favourites to Favourite/Unfavourite or Remove recent channels, and hold OK on Continue Watching to jump straight to Details/Restart/Remove. Also added a Remove button on Recent Live TV cards.
+
 3.2.16-beta.19  ·  155
 Fix Continue Watching -> Details for TV series: persist seriesId in Continue Watching, strip episode suffix for TMDB/title matching, and fall back to resolving older entries from the browse pool so all seasons, episodes, and Play work identically to normal series pages.
 

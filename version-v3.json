@@ -1,11 +1,11 @@
 {
-  "versionCode": 156,
-  "versionName": "3.2.17",
+  "versionCode": 158,
+  "versionName": "3.2.18",
   "appName": "OpenTV",
   "channel": "v3-native",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/OpenTV-v3.apk",
-  "sha256": "2a9c81e4f123208ba3f9c3b51d771dfe3a948991b3fb66f43a2d7bc2040f7691",
+  "sha256": "5cf279fdd825f33138c5ed8ad05e328a141aa1fac3ca40727fd02220473beb7e",
   "githubUrl": "https://github.com/onetwoflick/OpenTV/tree/v3-native",
-  "releaseDate": "2026-12-21",
-  "releaseNotes": "OpenTV v3.2.17: Fix Continue Watching -> Details for TV series (persist seriesId, strip episode suffix, browse pool fallback so all seasons, episodes, and Play load normally); moved Stable version macros out of global CMake flags for fast ~22s future builds."
+  "releaseDate": "2026-12-22",
+  "releaseNotes": "OpenTV v3.2.18: Added native press-and-hold OK (550ms) across Home rows: hold OK on Recent & Favourites to Favourite/Unfavourite or Remove recent channels, and hold OK on Continue Watching to jump straight to Details/Restart/Remove. Also added a Remove button on Recent Live TV cards."
 }

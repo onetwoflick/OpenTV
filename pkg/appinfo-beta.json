@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.14",
-  "versionCode": 150,
-  "releaseNotes": "OpenTV v3.2.14: Fix 4K TV show startup stall/reconnect loops with longer VOD grace periods and buffer-progress detection; sleek transparent floating player bar (no opaque slab, no resolution text on seek bar); Live TV Favourites & Recent channels row; color-coded DV/4K/HDR/FHD quality badges; upgraded TV Series page with Watched tags, Resume progress bars, Next Up pill, and full Onn Google TV remote D-pad + OK support.",
+  "version": "3.2.15",
+  "versionCode": 152,
+  "releaseNotes": "OpenTV v3.2.15: Fast-start VOD (redirect cache across MKV header/seek/resume, 1 MB initial probe chunk, 900ms startup buffer); much faster All Series catalogue loading (8-category parallel fetch + 2,000-item cap); Unfavourite/Favourite button on Live TV Recent & Favourites row; unified 7-row Settings layout with top Software Update and Poster Rating Badges toggle.",
   "title": "OpenTV Beta"
 }

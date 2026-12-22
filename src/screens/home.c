@@ -59,6 +59,7 @@ static int cwIdx = 0;
 static int cwBtn = 0; /* 0 = Resume, 1 = Start from Beginning */
 static int inLh = 0;
 static int lhIdx = 0;
+static int lhBtn = 0; /* 0 = Tune, 1 = Unfavourite / Favourite */
 
 static int current_card_count(void) {
   switch (activeModeTab) {
@@ -95,6 +96,7 @@ static void home_enter(const void *p) {
   inCw = 0;
   cwBtn = 0;
   inLh = 0;
+  lhBtn = 0;
   if (cwIdx >= cw_count()) cwIdx = 0;
   if (lhIdx >= lh_home_count()) lhIdx = 0;
   scrollY = 0.0f;
@@ -107,26 +109,26 @@ static int home_key(int k) {
   int cwN = home_cw_visible() ? cw_count() : 0;
   if (cwN == 0) { inCw = 0; cwBtn = 0; }
   int lhN = home_lh_visible() ? lh_home_count() : 0;
-  if (lhN == 0) inLh = 0;
+  if (lhN == 0) { inLh = 0; lhBtn = 0; }
 
   if (inLh && lhN > 0) {
     if (lhIdx >= lhN) lhIdx = lhN - 1;
     if (k == K_LEFT) {
-      if (lhIdx > 0) { lhIdx--; sound_focus(); }
+      if (lhIdx > 0) { lhIdx--; lhBtn = 0; sound_focus(); }
       return 1;
     }
     if (k == K_RIGHT) {
-      if (lhIdx + 1 < lhN) { lhIdx++; sound_focus(); }
+      if (lhIdx + 1 < lhN) { lhIdx++; lhBtn = 0; sound_focus(); }
       return 1;
     }
     if (k == K_UP) {
-      topnav_focus((int)activeModeTab);
+      if (lhBtn == 1) { lhBtn = 0; sound_focus(); }
+      else { topnav_focus((int)activeModeTab); }
       return 1;
     }
     if (k == K_DOWN) {
-      inLh = 0;
-      ensure_visible();
-      sound_focus();
+      if (lhBtn == 0) { lhBtn = 1; sound_focus(); }
+      else { inLh = 0; lhBtn = 0; ensure_visible(); sound_focus(); }
       return 1;
     }
     if (k == K_OK) {
@@ -140,6 +142,16 @@ static int home_key(int k) {
         snprintf(it.streamUrl, sizeof it.streamUrl, "%s", lh->streamUrl);
         it.streamId = lh->streamId;
         it.isXtream = 1;
+        if (lhBtn == 1) {
+          int fav = lh_toggle_fav(&it, lh->streamUrl);
+          toast(fav ? "Added to Favourites" : "Removed from Favourites", 1800, "FAV");
+          int rem = lh_home_count();
+          if (rem == 0) { inLh = 0; lhBtn = 0; }
+          else if (lhIdx >= rem) { lhIdx = rem - 1; }
+          lhBtn = 0;
+          sound_play(SND_TAB);
+          return 1;
+        }
         player_play_item(&it, NULL, 0, 0);
         sound_play(SND_PLAY);
       }
@@ -355,7 +367,8 @@ static void home_draw(void) {
         if (!lh) continue;
         int col = i - startIdx;
         float x = lX0 + col * (lw + lGap);
-        int foc = (inLh && !topNav.active && lhIdx == i);
+        int focCard = (inLh && !topNav.active && lhIdx == i && lhBtn == 0);
+        int focAny  = (inLh && !topNav.active && lhIdx == i);
         gfx_rrect(x, lY, lw, lhH, 18.0f, RGB(22, 30, 46));
         if (lh->logo[0]) {
           float asp = 0.0f;
@@ -380,8 +393,17 @@ static void home_draw(void) {
         if (lh->category[0]) {
           text_draw(lh->category, x + 142.0f, lY + 98.0f, 16, 500, RGBA(148, 163, 184, 225), 0, lw - 160.0f, ALIGN_LEFT);
         }
-        if (foc) gfx_ring(x - 3.0f, lY - 3.0f, lw + 6.0f, lhH + 6.0f, 20.0f, 3.5f, ACC);
+        if (focCard) gfx_ring(x - 3.0f, lY - 3.0f, lw + 6.0f, lhH + 6.0f, 20.0f, 3.5f, ACC);
         else gfx_ring(x, lY, lw, lhH, 18.0f, 1.0f, RGBA(148, 163, 184, 48));
+        if (focAny) {
+          float by = lY + lhH + 10.0f, bh = 38.0f;
+          int focB = (lhBtn == 1);
+          const char *bTxt = lh->isFav ? "\xe2\x98\x85 Unfavourite" : "\xe2\x98\x86 Favourite";
+          uint32_t bBg = focB ? (lh->isFav ? RGB(239, 68, 68) : ACC) : RGBA(255, 255, 255, 26);
+          uint32_t bFg = focB ? (lh->isFav ? RGB(255, 255, 255) : RGB(10, 14, 24)) : RGB(226, 232, 240);
+          gfx_rrect(x, by, lw, bh, 12.0f, bBg);
+          text_draw(bTxt, x + lw * 0.5f, by + 9.0f, 17, 700, bFg, 0, 0, ALIGN_CENTER);
+        }
       }
     }
     catOff = 264.0f;

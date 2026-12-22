@@ -467,20 +467,21 @@ static void parse_streams_array(FetchCtx *ctx, const cJSON *arr) {
       if (xtream_is_gold_tv(raw)) continue;
     }
 
+    const char *catId = js_str(st, "category_id", "");
+    const char *catName = NULL;
+    if (ctx->kind == 2 && !strcmp(ctx->section, "all")) {
+      if (ctx->out.count >= 2000) break; /* fast cap: keep All Series snappy instead of loading 30k+ items */
+      catName = find_cat_name_exact(ctx, catId);
+      if (!catName) continue; /* skip excluded/foreign categories BEFORE zeroing OtvItem */
+    } else {
+      catName = find_cat_name(ctx, catId);
+    }
+
     OtvItem it;
     memset(&it, 0, sizeof it);
     snprintf(it.rawTitle, sizeof it.rawTitle, "%s", raw);
     xtream_clean_title(raw, it.title, sizeof it.title);
     if (!it.title[0]) snprintf(it.title, sizeof it.title, "%s", raw);
-
-    const char *catId = js_str(st, "category_id", "");
-    const char *catName = NULL;
-    if (ctx->kind == 2 && !strcmp(ctx->section, "all")) {
-      catName = find_cat_name_exact(ctx, catId);
-      if (!catName) continue; /* skip excluded/foreign categories in single-request All Series */
-    } else {
-      catName = find_cat_name(ctx, catId);
-    }
     if (ctx->kind == 0 && !strcmp(ctx->section, "malayalam")) {
       snprintf(it.category, sizeof it.category, "Malayalam %s", malSubcat);
     } else {
@@ -605,14 +606,9 @@ static void on_categories(int st, const unsigned char *body, size_t len, void *u
   url_encode(ctx->cfg.password, ep, sizeof ep);
   const char *act = (ctx->kind == 0) ? "get_live_streams" : (ctx->kind == 1) ? "get_vod_streams" : "get_series";
 
-  /* Fast path for All Series: fetch full series list in 1 request instead of up to 64 parallel category calls. */
-  if (ctx->kind == 2 && !strcmp(ctx->section, "all")) {
-    char url[1024];
-    ctx->pending = 1;
-    snprintf(url, sizeof url, "%s/player_api.php?username=%s&password=%s&action=get_series",
-             ctx->cfg.serverUrl, eu, ep);
-    net_get_timeout(url, 20000, on_streams_part, ctx);
-    return;
+  /* Fast path for All Series: fetch up to 8 allowed categories in parallel instead of downloading a 30k+ blob. */
+  if (ctx->kind == 2 && !strcmp(ctx->section, "all") && ctx->ncats > 8) {
+    ctx->ncats = 8;
   }
 
   ctx->pending = ctx->ncats;

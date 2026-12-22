@@ -157,8 +157,8 @@ public final class VideoPlane {
         builtLiveBuf = liveBufMode;
         int minBufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 4000 : 2500) : 50000;
         int maxBufMs = live ? (liveBufMode == 0 ? 8000 : liveBufMode == 2 ? 25000 : 15000) : 150000;
-        int playBufMs = live ? (liveBufMode == 0 ? 750 : liveBufMode == 2 ? 1500 : 1000) : 900;
-        int rebufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 3500 : 2000) : 4000;
+        int playBufMs = live ? (liveBufMode == 0 ? 750 : liveBufMode == 2 ? 1500 : 1000) : 2500;
+        int rebufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 3500 : 2000) : 5000;
         DefaultLoadControl lc = new DefaultLoadControl.Builder()
             .setBufferDurationsMs(minBufMs, maxBufMs, playBufMs, rebufMs)
             .setBackBuffer(live ? 0 : 4000, false)
@@ -492,8 +492,7 @@ public final class VideoPlane {
     /* Reads progressive VOD streams in 4 MB HTTP Range chunks so IPTV proxies/CDNs never throttle or stall
        a single long-lived open socket after 30-45 minutes. Transparently falls back to single stream if Range unsupported. */
     private static final class ChunkedVodDataSource extends BaseDataSource {
-        private static final long INITIAL_PROBE_BYTES = 1L * 1024L * 1024L;
-        private static final long CHUNK_BYTES = 8L * 1024L * 1024L;
+        private static final long CHUNK_BYTES = 16L * 1024L * 1024L;
         private static final long REDIRECT_TTL_MS = 120_000L;
         private static final Map<String, CachedRedirect> REDIRECT_CACHE = new java.util.LinkedHashMap<String, CachedRedirect>(16, 0.75f, true) {
             @Override protected boolean removeEldestEntry(Map.Entry<String, CachedRedirect> e) { return size() > 16; }
@@ -570,7 +569,7 @@ public final class VideoPlane {
 
         private long openChunk() throws IOException {
             closeUpstream();
-            long reqLen = (curPos == 0 && totalSize == C.LENGTH_UNSET) ? INITIAL_PROBE_BYTES : CHUNK_BYTES;
+            long reqLen = CHUNK_BYTES;
             if (totalSize != C.LENGTH_UNSET) {
                 long left = totalSize - curPos;
                 if (left <= 0) { chunkRemaining = 0; return 0; }

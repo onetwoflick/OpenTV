@@ -59,8 +59,28 @@ static void on_series_loaded(int ok, const char *err, OtvSeriesInfo *info, void 
     hasSerInfo = 1;
     seasonIdx = 0;
     epIdx = 0;
+    epCol = 0;
     epScrollY = 0.0f;
     epTargetScrollY = 0.0f;
+    for (int s = 0; s < serInfo.nseasons; s++) {
+      const OtvSeason *sn = &serInfo.seasons[s];
+      int found = 0;
+      for (int e = 0; e < sn->count; e++) {
+        if (!ep_is_watched(sn->eps[e].streamUrl)) {
+          seasonIdx = s;
+          epIdx = e;
+          found = 1;
+          break;
+        }
+      }
+      if (found) break;
+    }
+    {
+      float y = epIdx * 94.0f, viewH = 450.0f;
+      if (y - epTargetScrollY > viewH - 94.0f) epTargetScrollY = y - (viewH - 94.0f);
+      if (epTargetScrollY < 0.0f) epTargetScrollY = 0.0f;
+      epScrollY = epTargetScrollY;
+    }
   } else if (info) {
     otv_series_info_free(info);
   }

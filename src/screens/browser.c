@@ -148,6 +148,38 @@ static void on_list_loaded(int ok, const char *err, OtvItemList *list, void *ud)
     return;
   }
   errMsg[0] = 0;
+  if (curParams.kind == BROWSE_XTREAM_SERIES && !strcmp(curParams.section, "all") && curList.count > 0) {
+    int oldCnt = curList.count;
+    int need = oldCnt + list->count;
+    if (need > curList.cap) {
+      int newCap = curList.cap > 0 ? curList.cap : 256;
+      while (newCap < need) newCap *= 2;
+      OtvItem *ni = realloc(curList.items, (size_t)newCap * sizeof(OtvItem));
+      if (ni) { curList.items = ni; curList.cap = newCap; }
+    }
+    if (curList.cap >= need) {
+      memcpy(curList.items + oldCnt, list->items, (size_t)list->count * sizeof(OtvItem));
+      curList.count = need;
+      pool_add_list(list);
+      snprintf(pills[0], 128, "All (%d)", curList.count);
+      const char *cat = (activePill > 0 && activePill < npills) ? pills[activePill] : NULL;
+      int *nf = realloc(filtered, (size_t)curList.count * sizeof(int));
+      if (nf) {
+        filtered = nf;
+        for (int i = oldCnt; i < curList.count; i++) {
+          const char *c = curList.items[i].category;
+          if (c && *c && npills < MAX_PILLS) {
+            int found = 0;
+            for (int j = 1; j < npills; j++) if (strcmp(pills[j], c) == 0) { found = 1; break; }
+            if (!found) snprintf(pills[npills++], 128, "%s", c);
+          }
+          if (!cat || strcmp(c, cat) == 0) filtered[nfiltered++] = i;
+        }
+      }
+      otv_itemlist_free(list);
+      return;
+    }
+  }
   otv_itemlist_free(&curList);
   curList = *list;
   pool_add_list(&curList);

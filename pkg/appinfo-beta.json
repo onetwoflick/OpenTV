@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.15",
-  "versionCode": 152,
-  "releaseNotes": "OpenTV v3.2.15: Fast-start VOD (redirect cache across MKV header/seek/resume, 1 MB initial probe chunk, 900ms startup buffer); much faster All Series catalogue loading (8-category parallel fetch + 2,000-item cap); Unfavourite/Favourite button on Live TV Recent & Favourites row; unified 7-row Settings layout with top Software Update and Poster Rating Badges toggle.",
+  "version": "3.2.15-beta.18",
+  "versionCode": 153,
+  "releaseNotes": "Fix buffering regression (restore 16 MB chunks, 2.5s start / 5s rebuffer cushion while keeping redirect cache); un-cap All Series with progressive background wave loading (first shows appear fast, rest load silently in background); Continue Watching groups episodes per series, opens Details on Back from player, and adds a Details button; TV Series auto-focuses first unwatched episode.",
   "title": "OpenTV Beta"
 }

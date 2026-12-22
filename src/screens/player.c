@@ -187,10 +187,21 @@ void player_play_indexed(const OtvItem *item, const OtvItem *source, const int *
 }
 
 static double pendingSeekSec = 0.0;
+static int returnToDetail = 0;
+static OtvItem cwDetailItem;
 
 void player_play_item_at(const OtvItem *item, const OtvItem *lineup, int lineupCount, int lineupIdx, double startSec) {
+  returnToDetail = 0;
   pendingSeekSec = (!item) ? 0.0 : startSec;
   player_play_item(item, lineup, lineupCount, lineupIdx);
+}
+
+void player_play_from_cw(const OtvItem *item, double startSec) {
+  if (!item) return;
+  returnToDetail = 1;
+  cwDetailItem = *item;
+  pendingSeekSec = startSec;
+  player_play_item(item, NULL, 0, 0);
 }
 
 static void start_episode_at_idx(void) {
@@ -695,7 +706,11 @@ int player_key(int k) {
       hide_osd();
       return 1;
     }
+    int goDet = returnToDetail;
+    OtvItem detIt = cwDetailItem;
+    returnToDetail = 0;
     player_close();
+    if (goDet) app_go(SCR_DETAIL, &detIt, 0);
     sound_play(SND_TAB);
     return 1;
   }

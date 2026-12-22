@@ -1,11 +1,11 @@
 {
-  "versionCode": 128,
-  "versionName": "3.2.11",
+  "versionCode": 152,
+  "versionName": "3.2.15",
   "appName": "OpenTV",
   "channel": "v3-native",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/OpenTV-v3.apk",
-  "sha256": "141809c07aaf6b6739247cf48bf064b9f7b9751206382c3d0725529cfa7e74d8",
+  "sha256": "1cc5cd0fed48447ee2faee52379f34daf53654d06fb87dd3e5cdaaec14c6f17f",
   "githubUrl": "https://github.com/onetwoflick/OpenTV/tree/v3-native",
-  "releaseDate": "2026-12-11",
-  "releaseNotes": "OpenTV v3.2.11 restores the Live TV focus highlight and resynchronizes audio and video after switching audio tracks."
+  "releaseDate": "2026-12-21",
+  "releaseNotes": "OpenTV v3.2.15: Fast-start VOD (redirect cache across MKV header/seek/resume, 1 MB initial probe chunk, 900ms startup buffer); much faster All Series catalogue loading (8-category parallel fetch + 2,000-item cap); Unfavourite/Favourite button on Live TV Recent & Favourites row; unified 7-row Settings layout with top Software Update and Poster Rating Badges toggle."
 }

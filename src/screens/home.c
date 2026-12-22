@@ -163,12 +163,14 @@ static int home_key(int k) {
   if (inCw && cwN > 0) {
     if (cwIdx >= cwN) cwIdx = cwN - 1;
     if (k == K_LEFT) {
-      if (cwBtn == 2) { cwBtn = 1; sound_focus(); }
+      if (cwBtn == 3) { cwBtn = 2; sound_focus(); }
+      else if (cwBtn == 2) { cwBtn = 1; sound_focus(); }
       else if (cwIdx > 0) { cwIdx--; cwBtn = 0; sound_focus(); }
       return 1;
     }
     if (k == K_RIGHT) {
       if (cwBtn == 1) { cwBtn = 2; sound_focus(); }
+      else if (cwBtn == 2) { cwBtn = 3; sound_focus(); }
       else if (cwIdx + 1 < cwN) { cwIdx++; cwBtn = 0; sound_focus(); }
       return 1;
     }
@@ -185,14 +187,6 @@ static int home_key(int k) {
     if (k == K_OK) {
       const OtvCwItem *c = cw_get(cwIdx);
       if (c) {
-        if (cwBtn == 2) {
-          cw_remove(c->streamUrl);
-          int rem = cw_count();
-          if (rem == 0) { inCw = 0; cwBtn = 0; }
-          else if (cwIdx >= rem) { cwIdx = rem - 1; }
-          sound_play(SND_TAB);
-          return 1;
-        }
         OtvItem it;
         memset(&it, 0, sizeof it);
         snprintf(it.title, sizeof it.title, "%s", c->title);
@@ -203,7 +197,20 @@ static int home_key(int k) {
         it.isVod = 1;
         it.isXtream = 1;
         it.isSeries = c->isSeries;
-        player_play_item_at(&it, NULL, 0, 0, cwBtn == 0 ? c->posSec : 0.0);
+        if (cwBtn == 3) {
+          cw_remove(c->streamUrl);
+          int rem = cw_count();
+          if (rem == 0) { inCw = 0; cwBtn = 0; }
+          else if (cwIdx >= rem) { cwIdx = rem - 1; }
+          sound_play(SND_TAB);
+          return 1;
+        }
+        if (cwBtn == 2) {
+          app_go(SCR_DETAIL, &it, 0);
+          sound_play(SND_PLAY);
+          return 1;
+        }
+        player_play_from_cw(&it, cwBtn == 0 ? c->posSec : 0.0);
         sound_play(SND_PLAY);
       }
       return 1;
@@ -338,14 +345,19 @@ static void home_draw(void) {
         }
         if (focAny) {
           float by = cwY + cwH + 10.0f, bh = 38.0f;
-          float b1w = cwW * 0.64f, b2w = cwW * 0.33f, b2x = x + b1w + (cwW * 0.03f);
-          int focB1 = (cwBtn == 1), focB2 = (cwBtn == 2);
+          float gap = 8.0f;
+          float b1w = cwW * 0.36f, b2w = cwW * 0.31f, b3w = cwW - b1w - b2w - gap * 2.0f;
+          float b2x = x + b1w + gap, b3x = b2x + b2w + gap;
+          int focB1 = (cwBtn == 1), focB2 = (cwBtn == 2), focB3 = (cwBtn == 3);
           gfx_rrect(x, by, b1w, bh, 12.0f, focB1 ? ACC : RGBA(255, 255, 255, 26));
-          text_draw("Start from Beginning", x + b1w * 0.5f, by + 9.0f, 17, 700,
+          text_draw("Restart", x + b1w * 0.5f, by + 9.0f, 16, 700,
                     focB1 ? RGB(10, 14, 24) : RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
-          gfx_rrect(b2x, by, b2w, bh, 12.0f, focB2 ? RGB(239, 68, 68) : RGBA(255, 255, 255, 26));
-          text_draw("Remove", b2x + b2w * 0.5f, by + 9.0f, 17, 700,
-                    focB2 ? RGB(255, 255, 255) : RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
+          gfx_rrect(b2x, by, b2w, bh, 12.0f, focB2 ? ACC : RGBA(255, 255, 255, 26));
+          text_draw("Details", b2x + b2w * 0.5f, by + 9.0f, 16, 700,
+                    focB2 ? RGB(10, 14, 24) : RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
+          gfx_rrect(b3x, by, b3w, bh, 12.0f, focB3 ? RGB(239, 68, 68) : RGBA(255, 255, 255, 26));
+          text_draw("Remove", b3x + b3w * 0.5f, by + 9.0f, 16, 700,
+                    focB3 ? RGB(255, 255, 255) : RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
         }
       }
     }

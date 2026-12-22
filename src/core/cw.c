@@ -94,9 +94,22 @@ void cw_save(const OtvItem *item, const char *streamUrl, double posSec, double d
     return;
   }
 
+  char baseNew[192] = "";
+  if (item->isSeries) {
+    snprintf(baseNew, sizeof baseNew, "%s", item->title);
+    char *sep = strstr(baseNew, " - S");
+    if (sep && sep > baseNew) *sep = 0;
+  }
   int found = -1;
   for (int i = 0; i < g_cw_cnt; i++) {
     if (strcmp(g_cw[i].streamUrl, streamUrl) == 0) { found = i; break; }
+    if (item->isSeries && g_cw[i].isSeries && baseNew[0]) {
+      char baseOld[192];
+      snprintf(baseOld, sizeof baseOld, "%s", g_cw[i].title);
+      char *sep2 = strstr(baseOld, " - S");
+      if (sep2 && sep2 > baseOld) *sep2 = 0;
+      if (strcmp(baseOld, baseNew) == 0) { found = i; break; }
+    }
   }
 
   OtvCwItem entry;

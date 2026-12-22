@@ -470,7 +470,6 @@ static void parse_streams_array(FetchCtx *ctx, const cJSON *arr) {
     const char *catId = js_str(st, "category_id", "");
     const char *catName = NULL;
     if (ctx->kind == 2 && !strcmp(ctx->section, "all")) {
-      if (ctx->out.count >= 2000) break; /* fast cap: keep All Series snappy instead of loading 30k+ items */
       catName = find_cat_name_exact(ctx, catId);
       if (!catName) continue; /* skip excluded/foreign categories BEFORE zeroing OtvItem */
     } else {
@@ -547,6 +546,16 @@ static void on_streams_part(int st, const unsigned char *body, size_t len, void 
     net_json_free(arr);
   }
   ctx->pending--;
+  int isAllSeries = (ctx->kind == 2 && !strcmp(ctx->section, "all"));
+  int doneCount = ctx->ncats - ctx->pending;
+  int deliverWave = isAllSeries && ctx->out.count > 0 && (doneCount == 1 || (doneCount % 4) == 0) && ctx->pending > 0;
+  if (deliverWave && ctx->cb) {
+    OtvItemList wave = ctx->out;
+    memset(&ctx->out, 0, sizeof ctx->out);
+    if (wave.count > 1) sort_items_fast(wave.items, wave.count, 1);
+    ctx->cb(1, NULL, &wave, ctx->ud);
+    return;
+  }
   if (ctx->pending <= 0) {
     if ((ctx->kind == 1 || ctx->kind == 2) && ctx->out.count > 1) {
       sort_items_fast(ctx->out.items, ctx->out.count, ctx->kind == 2);
@@ -606,10 +615,7 @@ static void on_categories(int st, const unsigned char *body, size_t len, void *u
   url_encode(ctx->cfg.password, ep, sizeof ep);
   const char *act = (ctx->kind == 0) ? "get_live_streams" : (ctx->kind == 1) ? "get_vod_streams" : "get_series";
 
-  /* Fast path for All Series: fetch up to 8 allowed categories in parallel instead of downloading a 30k+ blob. */
-  if (ctx->kind == 2 && !strcmp(ctx->section, "all") && ctx->ncats > 8) {
-    ctx->ncats = 8;
-  }
+  /* All Series loads ALL allowed categories progressively: first wave appears immediately, rest append in background. */
 
   ctx->pending = ctx->ncats;
   for (int i = 0; i < ctx->ncats; i++) {

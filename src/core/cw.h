@@ -14,6 +14,8 @@ typedef struct {
   double posSec;
   double durSec;
   int    isSeries;
+  long   seriesId;
+  long   streamId;
 } OtvCwItem;
 
 int              cw_count(void);

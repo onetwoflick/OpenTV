@@ -5,6 +5,7 @@
 #include "core/tmdb.h"
 #include "core/xtream.h"
 #include "platform/plat.h"
+#include "screens/browser.h"
 #include "screens/player.h"
 #include "ui/gfx.h"
 #include "ui/glass.h"
@@ -109,9 +110,26 @@ static void detail_enter(const void *params) {
   int yr = atoi(curItem.releaseDate);
   const char *lang = (strstr(curItem.category, "MALAYALAM") || strstr(curItem.category, "Malayalam")) ? "ml" : "";
   if (curItem.isSeries) {
-    loadingSeries = 1;
+    /* Strip episode suffix (" - S01E02") if arriving from Continue Watching so TMDB & title match */
+    char *epSep = strstr(curItem.title, " - S");
+    if (epSep && epSep > curItem.title) *epSep = 0;
+    /* Fallback for older CW entries saved before seriesId persistence: resolve via search pool */
+    if (curItem.seriesId <= 0) {
+      const OtvItem *pool[8192];
+      int pn = browser_search_pool(pool, 8192);
+      for (int i = 0; i < pn; i++) {
+        if (pool[i] && pool[i]->isSeries && pool[i]->seriesId > 0 &&
+            strcasecmp(pool[i]->title, curItem.title) == 0) {
+          curItem.seriesId = pool[i]->seriesId;
+          if (!curItem.logo[0] && pool[i]->logo[0]) snprintf(curItem.logo, sizeof curItem.logo, "%s", pool[i]->logo);
+          if (!curItem.category[0] && pool[i]->category[0]) snprintf(curItem.category, sizeof curItem.category, "%s", pool[i]->category);
+          break;
+        }
+      }
+    }
+    loadingSeries = (curItem.seriesId > 0);
     loadingTmdb = 1;
-    xtream_fetch_series_info(curItem.seriesId, on_series_loaded, (void *)(uintptr_t)detailGen);
+    if (curItem.seriesId > 0) xtream_fetch_series_info(curItem.seriesId, on_series_loaded, (void *)(uintptr_t)detailGen);
     tmdb_fetch_series(curItem.title, yr, lang, on_tmdb_loaded, (void *)(uintptr_t)detailGen);
   } else {
     loadingTmdb = 1;
@@ -173,6 +191,7 @@ static int detail_key(int k) {
           sound_play(SND_TOGGLE);
           return 1;
         }
+        player_set_series_id(curItem.seriesId);
         player_play_episode_list(curItem.title, sn->eps, sn->count, epIdx, curItem.logo);
         sound_play(SND_PLAY);
         return 1;

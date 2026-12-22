@@ -55,6 +55,9 @@ static int seasonEpCount = 0;
 static int seasonEpIdx = 0;
 static char curSeriesTitle[256];
 static char curSeriesPoster[512];
+static long curSeriesId = 0;
+
+void player_set_series_id(long seriesId) { curSeriesId = seriesId; }
 
 static void clear_season_eps(void) { free(seasonEps); seasonEps = NULL; seasonEpCount = 0; seasonEpIdx = 0; curSeriesTitle[0] = 0; curSeriesPoster[0] = 0; }
 static int dockIdx = 1; /* 1 = Play/Pause default */
@@ -210,6 +213,7 @@ static void start_episode_at_idx(void) {
   if (!ep->streamUrl[0]) { toast("Missing episode URL", 2500, "ERROR"); return; }
   memset(&curItem, 0, sizeof curItem);
   curItem.isSeries = 1;
+  curItem.seriesId = curSeriesId;
   snprintf(curItem.title, sizeof curItem.title, "%s - S%02dE%02d",
            curSeriesTitle[0] ? curSeriesTitle : "Series", ep->season, ep->epNum);
   if (curSeriesPoster[0]) snprintf(curItem.logo, sizeof curItem.logo, "%s", curSeriesPoster);

@@ -1,5 +1,6 @@
 #include "core/app.h"
 #include "core/cw.h"
+#include "core/ep_watched.h"
 #include "core/keys.h"
 #include "core/tmdb.h"
 #include "core/xtream.h"
@@ -29,6 +30,7 @@ static float epScrollY = 0.0f;
 static float epTargetScrollY = 0.0f;
 
 static int focusRow = 0; /* Movie: 0 = Buttons, 1 = Cast | Series: 0 = Seasons, 1 = Episodes */
+static int epCol = 0; /* Series ep row: 0 = Play Episode, 1 = Toggle Watched */
 static int btnIdx = 0;
 static int castIdx = 0;
 
@@ -80,6 +82,7 @@ static void detail_enter(const void *params) {
   castIdx = 0;
   seasonIdx = 0;
   epIdx = 0;
+  epCol = 0;
   epScrollY = 0.0f;
   epTargetScrollY = 0.0f;
 
@@ -97,9 +100,9 @@ static void detail_enter(const void *params) {
 }
 
 static void ensure_ep_visible(void) {
-  float y = epIdx * 82.0f;
-  float viewH = 420.0f;
-  if (y - epTargetScrollY > viewH - 82.0f) epTargetScrollY = y - (viewH - 82.0f);
+  float y = epIdx * 94.0f;
+  float viewH = 450.0f;
+  if (y - epTargetScrollY > viewH - 94.0f) epTargetScrollY = y - (viewH - 94.0f);
   if (y - epTargetScrollY < 0.0f) epTargetScrollY = y;
   if (epTargetScrollY < 0.0f) epTargetScrollY = 0.0f;
 }
@@ -116,9 +119,9 @@ static int detail_key(int k) {
 
     if (focusRow == 0) {
       if (k == K_UP) { topnav_focus((int)activeModeTab); return 1; }
-      if (k == K_LEFT && seasonIdx > 0) { seasonIdx--; epIdx = 0; epTargetScrollY = 0; sound_focus(); return 1; }
-      if (k == K_RIGHT && seasonIdx + 1 < ns) { seasonIdx++; epIdx = 0; epTargetScrollY = 0; sound_focus(); return 1; }
-      if (k == K_DOWN && ne > 0) { focusRow = 1; epIdx = 0; epTargetScrollY = 0; sound_focus(); return 1; }
+      if (k == K_LEFT && seasonIdx > 0) { seasonIdx--; epIdx = 0; epCol = 0; epTargetScrollY = 0; sound_focus(); return 1; }
+      if (k == K_RIGHT && seasonIdx + 1 < ns) { seasonIdx++; epIdx = 0; epCol = 0; epTargetScrollY = 0; sound_focus(); return 1; }
+      if (k == K_DOWN && ne > 0) { focusRow = 1; epIdx = 0; epCol = 0; epTargetScrollY = 0; sound_focus(); return 1; }
       if (k == K_OK && ne > 0) { focusRow = 1; sound_focus(); return 1; }
       return 1;
     } else {
@@ -127,14 +130,29 @@ static int detail_key(int k) {
         else { focusRow = 0; sound_focus(); }
         return 1;
       }
+      if (k == K_RIGHT && epCol == 0) { epCol = 1; sound_focus(); return 1; }
+      if (k == K_LEFT && epCol == 1) { epCol = 0; sound_focus(); return 1; }
       if (k == K_DOWN && epIdx + 1 < ne) {
         epIdx++;
         ensure_ep_visible();
         sound_focus();
         return 1;
       }
+      if ((k == K_INFO || k == K_GREEN || k == K_YELLOW) && ne > 0) {
+        const OtvSeason *sn = &serInfo.seasons[seasonIdx];
+        int nw = ep_toggle_watched(sn->eps[epIdx].streamUrl);
+        toast(nw ? "Marked as Watched" : "Marked as Unwatched", 1800, "SERIES");
+        sound_play(SND_TOGGLE);
+        return 1;
+      }
       if (k == K_OK && ne > 0) {
         const OtvSeason *sn = &serInfo.seasons[seasonIdx];
+        if (epCol == 1) {
+          int nw = ep_toggle_watched(sn->eps[epIdx].streamUrl);
+          toast(nw ? "Marked as Watched" : "Marked as Unwatched", 1800, "SERIES");
+          sound_play(SND_TOGGLE);
+          return 1;
+        }
         player_play_episode_list(curItem.title, sn->eps, sn->count, epIdx, curItem.logo);
         sound_play(SND_PLAY);
         return 1;
@@ -303,23 +321,108 @@ static void detail_draw(void) {
         sx += sw + 12.0f;
       }
 
-      /* Episodes List */
+      /* Season watched summary + mini progress bar */
       const OtvSeason *sn = &serInfo.seasons[seasonIdx];
-      float ey0 = 492.0f;
+      int watchedCnt = 0;
+      int nextUpIdx = -1;
       for (int i = 0; i < sn->count; i++) {
-        float ey = ey0 + i * 82.0f - epScrollY;
-        if (ey < ey0 - 40.0f || ey > SB_H - 40.0f) continue;
-        int foc = (focusRow == 1 && !topNav.active && epIdx == i);
-        if (foc) {
-          gfx_rrect(ix, ey, iw, 70.0f, 14.0f, ACC);
-          char line[300];
-          snprintf(line, sizeof line, "E%02d  -  %s", sn->eps[i].epNum, sn->eps[i].title);
-          text_draw(line, ix + 24.0f, ey + 21.0f, 22, 700, RGB(10, 14, 24), 0, iw - 140.0f, ALIGN_LEFT);
-        } else {
-          gfx_rrect(ix, ey, iw, 70.0f, 14.0f, RGBA(255, 255, 255, 18));
-          char line[300];
-          snprintf(line, sizeof line, "E%02d  -  %s", sn->eps[i].epNum, sn->eps[i].title);
-          text_draw(line, ix + 24.0f, ey + 21.0f, 22, 600, RGB(241, 245, 249), 0, iw - 140.0f, ALIGN_LEFT);
+        if (ep_is_watched(sn->eps[i].streamUrl)) watchedCnt++;
+        else if (nextUpIdx < 0) nextUpIdx = i;
+      }
+      {
+        char sum[96];
+        snprintf(sum, sizeof sum, "Season %d  ·  %d / %d watched", sn->seasonNum, watchedCnt, sn->count);
+        text_draw(sum, ix, 480.0f, 18, 700, RGBA(203, 213, 225, 230), 0, 0, ALIGN_LEFT);
+        float pbx = ix + 300.0f, pby = 487.0f, pbw = 180.0f;
+        gfx_rrect(pbx, pby, pbw, 6.0f, 3.0f, RGBA(255, 255, 255, 32));
+        if (sn->count > 0 && watchedCnt > 0) {
+          float frac = (float)watchedCnt / (float)sn->count;
+          gfx_rrect(pbx, pby, pbw * frac, 6.0f, 3.0f, RGB(52, 211, 153));
+        }
+        text_draw("OK: Play   ·   Right: Toggle Watched", ix + iw, 480.0f, 16, 500, RGBA(148, 163, 184, 210), 0, 0, ALIGN_RIGHT);
+      }
+
+      /* Episodes List */
+      float ey0 = 518.0f;
+      for (int i = 0; i < sn->count; i++) {
+        float ey = ey0 + i * 94.0f - epScrollY;
+        if (ey < ey0 - 46.0f || ey > SB_H - 36.0f) continue;
+        const OtvEpisode *ep = &sn->eps[i];
+        int focRow = (focusRow == 1 && !topNav.active && epIdx == i);
+        int foc = (focRow && epCol == 0);
+        int focWatch = (focRow && epCol == 1);
+        int watched = ep_is_watched(ep->streamUrl);
+        const OtvCwItem *epCw = (!watched) ? cw_find(ep->streamUrl) : NULL;
+        int isResume = (epCw && epCw->posSec > 10.0);
+        int isNextUp = (!watched && !isResume && i == nextUpIdx);
+
+        uint32_t rowBg = foc ? ACC : (watched ? RGBA(20, 40, 36, 190) : RGBA(255, 255, 255, 18));
+        uint32_t rowBd = foc ? RGB(255, 255, 255) : (watched ? RGBA(52, 211, 153, 85) : (isResume ? RGBA(56, 189, 248, 95) : RGBA(255, 255, 255, 24)));
+        gfx_rrect(ix, ey, iw, 80.0f, 16.0f, rowBg);
+        gfx_ring(ix, ey, iw, 80.0f, 16.0f, foc ? 2.0f : 1.0f, rowBd);
+
+        /* Episode number pill */
+        char epCode[16];
+        snprintf(epCode, sizeof epCode, "E%02d", ep->epNum);
+        uint32_t numBg = foc ? RGB(10, 14, 24) : (watched ? RGBA(52, 211, 153, 55) : RGBA(255, 255, 255, 24));
+        uint32_t numFg = foc ? ACC : (watched ? RGB(52, 211, 153) : RGB(226, 232, 240));
+        gfx_rrect(ix + 16.0f, ey + 18.0f, 68.0f, 44.0f, 12.0f, numBg);
+        text_draw(epCode, ix + 50.0f, ey + 28.0f, 20, 800, numFg, 0, 0, ALIGN_CENTER);
+
+        /* Title & optional duration subtitle */
+        int hasDur = (ep->duration[0] && strcmp(ep->duration, "0") != 0 && strcmp(ep->duration, "00:00:00") != 0);
+        float titleY = hasDur ? (ey + 16.0f) : (ey + 27.0f);
+        uint32_t titleFg = foc ? RGB(10, 14, 24) : (watched ? RGBA(203, 213, 225, 215) : RGB(248, 250, 252));
+        text_draw(ep->title, ix + 102.0f, titleY, 22, 700, titleFg, 0, iw - 290.0f, ALIGN_LEFT);
+        if (hasDur) {
+          text_draw(ep->duration, ix + 102.0f, ey + 46.0f, 16, 500,
+                    foc ? RGBA(15, 23, 42, 210) : RGBA(148, 163, 184, 220), 0, iw - 290.0f, ALIGN_LEFT);
+        }
+
+        /* Status pill on right: WATCHED / RESUME / NEXT UP */
+        const char *stTxt = NULL;
+        char resTxt[32];
+        uint32_t stBg = 0, stFg = 0;
+        if (watched) {
+          stTxt = "\xe2\x9c\x93 WATCHED";
+          stBg = foc ? RGB(10, 14, 24) : RGBA(16, 185, 129, 52);
+          stFg = RGB(52, 211, 153);
+        } else if (isResume) {
+          int rm = (int)(epCw->posSec / 60.0);
+          snprintf(resTxt, sizeof resTxt, "RESUME · %dm", rm > 0 ? rm : 1);
+          stTxt = resTxt;
+          stBg = foc ? RGB(10, 14, 24) : RGBA(56, 189, 248, 48);
+          stFg = ACC;
+        } else if (isNextUp) {
+          stTxt = "NEXT UP";
+          stBg = foc ? RGB(10, 14, 24) : RGBA(245, 197, 24, 42);
+          stFg = RGB(245, 197, 24);
+        }
+        if (focWatch && !watched) {
+          stTxt = "MARK WATCHED";
+          stBg = ACC;
+          stFg = RGB(10, 14, 24);
+        } else if (focWatch && watched) {
+          stTxt = "✓ WATCHED";
+          stBg = RGB(52, 211, 153);
+          stFg = RGB(10, 14, 24);
+        }
+        if (stTxt) {
+          float sw = text_width(stTxt, 15, 800, 0) + 24.0f;
+          float sx = ix + iw - sw - 18.0f;
+          float sy = ey + 24.0f;
+          gfx_rrect(sx, sy, sw, 32.0f, 10.0f, stBg);
+          gfx_ring(sx, sy, sw, 32.0f, 10.0f, focWatch ? 2.5f : 1.2f, focWatch ? RGB(255, 255, 255) : stFg);
+          text_draw(stTxt, sx + sw * 0.5f, sy + 7.0f, 15, 800, stFg, 0, 0, ALIGN_CENTER);
+        }
+
+        /* Thin bottom progress bar for in-progress episodes */
+        if (isResume && epCw->durSec > 10.0) {
+          float pct = clampf((float)(epCw->posSec / epCw->durSec), 0.04f, 1.0f);
+          gfx_rrect(ix + 102.0f, ey + 70.0f, iw - 126.0f, 4.0f, 2.0f,
+                    foc ? RGBA(10, 14, 24, 80) : RGBA(255, 255, 255, 32));
+          gfx_rrect(ix + 102.0f, ey + 70.0f, (iw - 126.0f) * pct, 4.0f, 2.0f,
+                    foc ? RGB(10, 14, 24) : ACC);
         }
       }
     }

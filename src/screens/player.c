@@ -6,6 +6,8 @@
 #include "core/stream_recovery.h"
 #include "core/track_panel.h"
 #include "core/player_ux.h"
+#include "core/live_history.h"
+#include "core/ep_watched.h"
 #include <SDL2/SDL.h>
 #include "core/keys.h"
 #include "core/store.h"
@@ -56,6 +58,8 @@ static char curSeriesPoster[512];
 
 static void clear_season_eps(void) { free(seasonEps); seasonEps = NULL; seasonEpCount = 0; seasonEpIdx = 0; curSeriesTitle[0] = 0; curSeriesPoster[0] = 0; }
 static int dockIdx = 1; /* 1 = Play/Pause default */
+static int liveHudFocus = 0; /* 0 = channel zap, 1 = HUD button row */
+static int liveBtnIdx = 0;   /* 0 = Fav, 1 = Aspect, 2 = Stream (if multi) */
 
 /* Direct channel number entry */
 static char numBuf[8];
@@ -166,7 +170,10 @@ static void play_item_internal(const OtvItem *item, const OtvItem *source, const
     aspectMode = !strcmp(am, "fill") ? 1 : !strcmp(am, "zoom") ? 2 : 0;
   }
   video_set_aspect(aspectMode);
+  liveHudFocus = 0;
+  liveBtnIdx = 0;
   start_stream(u, pIsLive);
+  if (pIsLive) lh_record_recent(&curItem, curUrl);
   show_osd(4.0f);
   sound_quiet(1);
 }
@@ -250,6 +257,7 @@ static void save_progress(int force) {
   if (!checkpoint_due(&checkpoint, SDL_GetTicks(), video_state(), pos, dur,
                       pIsLive, video_settling(), force)) return;
   cw_save(&curItem, curUrl, pos, dur);
+  if (curItem.isSeries && dur > 60.0 && pos > dur * 0.94) ep_mark_watched(curUrl, 1);
   store_checkpoint();
 }
 
@@ -307,6 +315,7 @@ static void zap_channel(int delta) {
   recovery_reset(&recovery, 1, curItem.nstreams, streamIdx, SDL_GetTicks());
   const char *u = (curItem.nstreams > 0 && curItem.streams[streamIdx].url[0]) ? curItem.streams[streamIdx].url : curItem.streamUrl;
   start_stream(u, 1);
+  lh_record_recent(&curItem, curUrl);
   show_osd(4.0f);
   sound_play(SND_TAB);
 }
@@ -457,7 +466,7 @@ static int panel_key(int k) {
 static void draw_info_panel(void) {
   float pw = 480.0f, ph = 292.0f;
   float px = 64.0f, py = 64.0f;
-  glass_draw(px, py, pw, ph, 22.0f, 0.94f, 1, 0, NULL);
+  glass_draw(px, py, pw, ph, 22.0f, 0.94f, 0, 0, NULL);
   text_draw("Playback Info", px + 28.0f, py + 24.0f, 24, 700, ACC, 0, 0, ALIGN_LEFT);
   text_draw("Back to close", px + pw - 28.0f, py + 29.0f, 15, 500, RGBA(148, 163, 184, 210), 0, 0, ALIGN_RIGHT);
 
@@ -496,7 +505,7 @@ static void draw_next_ep_card(void) {
   const OtvEpisode *nx = &seasonEps[seasonEpIdx + 1];
   float cw = 480.0f, ch = 152.0f;
   float cx = SB_W - cw - 64.0f, cy = SB_H - ch - 290.0f;
-  glass_draw(cx, cy, cw, ch, 20.0f, 0.95f, 1, 0, NULL);
+  glass_draw(cx, cy, cw, ch, 20.0f, 0.95f, 0, 0, NULL);
   char hdr[64];
   snprintf(hdr, sizeof hdr, "UP NEXT   ·   S%02d E%02d", nx->season, nx->epNum);
   text_draw(hdr, cx + 26.0f, cy + 20.0f, 16, 800, ACC, 0, 0, ALIGN_LEFT);
@@ -521,7 +530,7 @@ static void draw_track_panel(void) {
   float py = 128.0f;
   float ph = 92.0f + vis * 68.0f + 26.0f;
 
-  glass_draw(px, py, pw, ph, 24.0f, 0.96f, 1, 0, NULL);
+  glass_draw(px, py, pw, ph, 24.0f, 0.96f, 0, 0, NULL);
   text_draw(panelMode == 1 ? "Audio Tracks" : (panelMode == 4 ? "Subtitle Languages" : "Subtitles & Style"),
             px + 30.0f, py + 26.0f, 26, 700, ACC, 0, 0, ALIGN_LEFT);
   text_draw("Back to close", px + pw - 30.0f, py + 32.0f, 16, 500, RGBA(148, 163, 184, 210), 0, 0, ALIGN_RIGHT);
@@ -692,22 +701,79 @@ int player_key(int k) {
   }
 
   if (pIsLive) {
-    if (k == K_UP || k == K_CH_UP) { zap_channel(-1); return 1; }
-    if (k == K_DOWN || k == K_CH_DOWN) { zap_channel(1); return 1; }
+    int nLiveBtns = (curItem.nstreams > 1) ? 3 : 2;
+    if (k == K_CH_UP) { liveHudFocus = 0; zap_channel(-1); return 1; }
+    if (k == K_CH_DOWN) { liveHudFocus = 0; zap_channel(1); return 1; }
     if (k == K_INFO || k == K_RED || k == K_GREEN) { cycle_aspect(); return 1; }
-    if (k == K_LEFT || k == K_RIGHT) {
-      if (curItem.nstreams > 1) {
-        int dir = (k == K_RIGHT) ? 1 : -1;
-        streamIdx = (streamIdx + dir + curItem.nstreams) % curItem.nstreams;
-        recovery_reset(&recovery, 1, curItem.nstreams, streamIdx, SDL_GetTicks());
-        start_stream(curItem.streams[streamIdx].url, 1);
-        char msg[64];
-        snprintf(msg, sizeof msg, "Stream %d of %d", streamIdx + 1, curItem.nstreams);
-        toast(msg, 2200, "LIVE");
-        show_osd(4.0f);
-      } else {
-        cycle_aspect();
+    if (k == K_YELLOW) {
+      int fav = lh_toggle_fav(&curItem, curUrl);
+      toast(fav ? "Added to Favourites" : "Removed from Favourites", 2000, "FAV");
+      show_osd(4.0f);
+      sound_play(SND_TOGGLE);
+      return 1;
+    }
+    if (liveHudFocus && osdVisible) {
+      if (k == K_LEFT) {
+        if (liveBtnIdx > 0) liveBtnIdx--;
+        show_osd(5.0f);
+        sound_focus();
+        return 1;
       }
+      if (k == K_RIGHT) {
+        if (liveBtnIdx + 1 < nLiveBtns) liveBtnIdx++;
+        show_osd(5.0f);
+        sound_focus();
+        return 1;
+      }
+      if (k == K_UP) {
+        liveHudFocus = 0;
+        show_osd(4.0f);
+        sound_focus();
+        return 1;
+      }
+      if (k == K_DOWN) {
+        liveHudFocus = 0;
+        hide_osd();
+        return 1;
+      }
+      if (k == K_OK) {
+        if (liveBtnIdx == 0) {
+          int fav = lh_toggle_fav(&curItem, curUrl);
+          toast(fav ? "Added to Favourites" : "Removed from Favourites", 2000, "FAV");
+          sound_play(SND_TOGGLE);
+        } else if (liveBtnIdx == 1) {
+          cycle_aspect();
+          sound_play(SND_TOGGLE);
+        } else if (liveBtnIdx == 2 && curItem.nstreams > 1) {
+          streamIdx = (streamIdx + 1) % curItem.nstreams;
+          recovery_reset(&recovery, 1, curItem.nstreams, streamIdx, SDL_GetTicks());
+          start_stream(curItem.streams[streamIdx].url, 1);
+          char msg[64];
+          snprintf(msg, sizeof msg, "Stream %d of %d", streamIdx + 1, curItem.nstreams);
+          toast(msg, 2200, "LIVE");
+          sound_play(SND_TAB);
+        }
+        show_osd(5.0f);
+        return 1;
+      }
+    }
+    if (k == K_UP) { zap_channel(-1); return 1; }
+    if (k == K_DOWN) {
+      if (osdVisible) {
+        liveHudFocus = 1;
+        if (liveBtnIdx >= nLiveBtns) liveBtnIdx = 0;
+        show_osd(5.5f);
+        sound_focus();
+      } else {
+        zap_channel(1);
+      }
+      return 1;
+    }
+    if (k == K_LEFT || k == K_RIGHT) {
+      liveHudFocus = 1;
+      if (liveBtnIdx >= nLiveBtns) liveBtnIdx = 0;
+      show_osd(5.5f);
+      sound_focus();
       return 1;
     }
     if (k == K_OK) {
@@ -717,9 +783,14 @@ int player_key(int k) {
         numBuf[0] = 0;
         tune_channel_number(n);
       } else if (osdVisible) {
-        hide_osd();
+        liveHudFocus = 1;
+        if (liveBtnIdx >= nLiveBtns) liveBtnIdx = 0;
+        show_osd(5.5f);
+        sound_focus();
       } else {
-        show_osd(4.0f);
+        liveHudFocus = 1;
+        liveBtnIdx = 0;
+        show_osd(5.5f);
       }
       return 1;
     }
@@ -845,6 +916,7 @@ void player_tick(float dt) {
     uint32_t nowMs = SDL_GetTicks();
     VidState rst = video_state();
     int nextIdx = streamIdx;
+    recovery_note_buffer(&recovery, video_buffered_end(), nowMs);
     RecoveryAction act = recovery_tick(&recovery, rst, video_time(), video_settling(), nowMs, &nextIdx);
     if (act == SR_HEALTHY) {
       if (pIsLive && curItem.nstreams > 1) {
@@ -903,7 +975,7 @@ void player_draw(void) {
 
   /* Top-right channel number entry badge */
   if (pIsLive && numLen > 0) {
-    glass_draw(SB_W - 240.0f, 54.0f, 160.0f, 76.0f, 18.0f, 0.92f, 1, 0, NULL);
+    glass_draw(SB_W - 240.0f, 54.0f, 160.0f, 76.0f, 18.0f, 0.92f, 0, 0, NULL);
     text_draw(numBuf, SB_W - 160.0f, 70.0f, 38, 800, ACC, 2.0f, 0, ALIGN_CENTER);
   }
 
@@ -913,7 +985,7 @@ void player_draw(void) {
     text_draw(st == VID_LOADING ? "Connecting..." : "Buffering...", SB_W * 0.5f, SB_H * 0.5f - 16.0f,
               26, 600, RGB(241, 245, 249), 0, 0, ALIGN_CENTER);
   } else if (st == VID_ERROR) {
-    glass_draw(SB_W * 0.5f - 260.0f, SB_H * 0.5f - 54.0f, 520.0f, 108.0f, 22.0f, 0.92f, 1, 0, NULL);
+    glass_draw(SB_W * 0.5f - 260.0f, SB_H * 0.5f - 54.0f, 520.0f, 108.0f, 22.0f, 0.92f, 0, 0, NULL);
     const char *err = video_error();
     text_draw(err && *err ? err : "Playback error", SB_W * 0.5f, SB_H * 0.5f - 28.0f,
               24, 700, RGB(248, 113, 113), 0, 480.0f, ALIGN_CENTER);
@@ -929,79 +1001,82 @@ void player_draw(void) {
 
   gfx_opacity_push(a);
 
-  /* Bottom gradient vignette */
-  gfx_rrect_v(0, SB_H - 380.0f, SB_W, 380.0f, 0.0f, RGBA(8, 12, 20, 0), RGBA(8, 12, 20, 225));
+  /* Soft Stremio-Origin style bottom gradient scrim (transparent, never hides the video in a box) */
+  gfx_rrect_v(0, SB_H - 420.0f, SB_W, 210.0f, 0.0f, RGBA(0, 0, 0, 0), RGBA(6, 8, 14, 140));
+  gfx_rrect_v(0, SB_H - 210.0f, SB_W, 210.0f, 0.0f, RGBA(6, 8, 14, 140), RGBA(6, 8, 14, 228));
 
   if (pIsLive) {
-    /* Live TV Zap HUD */
-    float hx = 100.0f, hy = 830.0f, hw = SB_W - 200.0f, hh = 180.0f;
-    glass_draw(hx, hy, hw, hh, 24.0f, a, 1, 0, NULL);
+    /* Sleek transparent floating Live TV HUD (100% D-pad + OK operable) */
+    float bx = 84.0f;
+    float bw = SB_W - 168.0f;
+    float ly = SB_H - 182.0f;
 
-    /* LIVE pill */
-    gfx_rrect(hx + 34.0f, hy + 28.0f, 88.0f, 34.0f, 10.0f, RGB(220, 38, 38));
-    text_draw("LIVE", hx + 78.0f, hy + 34.0f, 18, 800, RGB(255, 255, 255), 1.0f, 0, ALIGN_CENTER);
+    /* Pulsing LIVE badge */
+    gfx_rrect(bx, ly + 6.0f, 84.0f, 32.0f, 16.0f, RGB(220, 38, 38));
+    text_draw("LIVE", bx + 42.0f, ly + 12.0f, 17, 800, RGB(255, 255, 255), 1.0f, 0, ALIGN_CENTER);
 
     char titleLine[300];
-    if (liveLineup.count > 0) snprintf(titleLine, sizeof titleLine, "%d / %d  %s", liveLineup.pos + 1, liveLineup.count, curTitle);
-    else snprintf(titleLine, sizeof titleLine, "%s", curTitle);
-    text_draw(titleLine, hx + 142.0f, hy + 24.0f, 34, 700, RGB(255, 255, 255), 0, hw - 420.0f, ALIGN_LEFT);
-    text_draw(curSub, hx + 142.0f, hy + 72.0f, 20, 500, RGBA(148, 163, 184, 230), 0, hw - 420.0f, ALIGN_LEFT);
-
-    /* Resolution / Stream info on right */
-    int vw = video_width(), vh = video_height();
-    if (vw > 0 && vh > 0) {
-      char res[48];
-      snprintf(res, sizeof res, "%dx%d", vw, vh);
-      text_draw(res, hx + hw - 36.0f, hy + 32.0f, 22, 700, ACC, 0, 0, ALIGN_RIGHT);
-    }
-    if (curItem.nstreams > 1) {
-      char stStr[48];
-      snprintf(stStr, sizeof stStr, "Stream %d / %d", streamIdx + 1, curItem.nstreams);
-      text_draw(stStr, hx + hw - 36.0f, hy + 68.0f, 19, 600, RGBA(203, 213, 225, 220), 0, 0, ALIGN_RIGHT);
-    }
-
-    char hints[192];
-    snprintf(hints, sizeof hints,
-             "Up/Down: Channel   |   Left/Right: %s   |   Menu/Info: Aspect (%s)   |   Back: Exit",
-             curItem.nstreams > 1 ? "Stream" : "Aspect", ASPECT_NAMES[aspectMode]);
-    text_draw(hints, hx + 36.0f, hy + 128.0f, 18, 500, RGBA(148, 163, 184, 210), 0, 0, ALIGN_LEFT);
-  } else {
-    /* VOD / Series Player OSD */
-    float hx = 80.0f, hy = 770.0f, hw = SB_W - 160.0f, hh = 248.0f;
-    glass_draw(hx, hy, hw, hh, 24.0f, a, 1, 0, NULL);
-
-    text_draw(curTitle, hx + 36.0f, hy + 24.0f, 32, 700, RGB(255, 255, 255), 0, hw - 320.0f, ALIGN_LEFT);
+    int isFav = lh_is_fav(curUrl);
+    if (liveLineup.count > 0) snprintf(titleLine, sizeof titleLine, "%s%d / %d  %s", isFav ? "\xe2\x98\x85 " : "", liveLineup.pos + 1, liveLineup.count, curTitle);
+    else snprintf(titleLine, sizeof titleLine, "%s%s", isFav ? "\xe2\x98\x85 " : "", curTitle);
+    text_draw(titleLine, bx + 102.0f, ly + 1.0f, 34, 700, RGB(255, 255, 255), 0, bw - 220.0f, ALIGN_LEFT);
     if (curSub[0]) {
-      text_draw(curSub, hx + 36.0f, hy + 64.0f, 19, 500, RGBA(148, 163, 184, 220), 0, hw - 320.0f, ALIGN_LEFT);
+      text_draw(curSub, bx + 102.0f, ly + 46.0f, 19, 500, RGBA(203, 213, 225, 210), 0, bw - 220.0f, ALIGN_LEFT);
     }
 
-    int vw = video_width(), vh = video_height();
-    if (vw > 0 && vh > 0) {
-      char res[48];
-      snprintf(res, sizeof res, "%dx%d", vw, vh);
-      text_draw(res, hx + hw - 36.0f, hy + 30.0f, 20, 700, ACC, 0, 0, ALIGN_RIGHT);
+    /* Selectable pill buttons directly on the transparent gradient */
+    char favLbl[32], aspLbl[32], stLbl[32];
+    snprintf(favLbl, sizeof favLbl, "%s", isFav ? "\xe2\x98\x85 Favourited" : "\xe2\x98\x86 Favourite");
+    snprintf(aspLbl, sizeof aspLbl, "Aspect: %s", ASPECT_NAMES[aspectMode]);
+    snprintf(stLbl, sizeof stLbl, "Stream %d/%d", streamIdx + 1, curItem.nstreams);
+    const char *lBtns[3] = { favLbl, aspLbl, stLbl };
+    int nLiveBtns = (curItem.nstreams > 1) ? 3 : 2;
+    float btnX = bx, btnY = SB_H - 96.0f, btnH = 48.0f;
+    for (int i = 0; i < nLiveBtns; i++) {
+      float btw = text_width(lBtns[i], 19, 700, 0) + 40.0f;
+      int foc = (liveHudFocus && liveBtnIdx == i);
+      if (foc) {
+        gfx_rrect(btnX, btnY, btw, btnH, 24.0f, ACC);
+        text_draw(lBtns[i], btnX + btw * 0.5f, btnY + 12.0f, 19, 700, RGB(10, 14, 24), 0, 0, ALIGN_CENTER);
+      } else {
+        lglass_shell(btnX, btnY, btw, btnH, 24.0f, RGBA(14, 18, 28, 130), 0.9f);
+        uint32_t tc = (i == 0 && isFav) ? RGB(245, 197, 24) : RGB(241, 245, 249);
+        text_draw(lBtns[i], btnX + btw * 0.5f, btnY + 12.0f, 19, 600, tc, 0, 0, ALIGN_CENTER);
+      }
+      btnX += btw + 14.0f;
+    }
+    text_draw("Up/Down: Channel  ·  Back: Exit", bx + bw, btnY + 14.0f, 17, 500, RGBA(203, 213, 225, 180), 0, 0, ALIGN_RIGHT);
+  } else {
+    /* Sleek transparent floating VOD / Series OSD (Stremio Origin style — zero opaque slab) */
+    float bx = 84.0f;
+    float bw = SB_W - 168.0f;
+    float titleY = SB_H - 224.0f;
+
+    text_draw(curTitle, bx, titleY, 36, 800, RGB(255, 255, 255), 0, bw, ALIGN_LEFT);
+    if (curSub[0]) {
+      text_draw(curSub, bx, titleY + 46.0f, 20, 500, RGBA(226, 232, 240, 205), 0, bw, ALIGN_LEFT);
     }
 
-    /* Progress Bar */
+    /* Slim floating timeline bar */
     double pos = video_time();
     double dur = video_duration();
     double buf = video_buffered_end();
-    float bx = hx + 36.0f, by = hy + 108.0f, bw = hw - 72.0f, bh = 10.0f;
-    gfx_rrect(bx, by, bw, bh, 5.0f, RGBA(255, 255, 255, 36));
+    float by = SB_H - 132.0f, bh = 8.0f;
+    gfx_rrect(bx, by, bw, bh, 4.0f, RGBA(255, 255, 255, 42));
     if (dur > 0.5) {
       float bk = clampf((float)(buf / dur), 0.0f, 1.0f);
       float pk = clampf((float)(pos / dur), 0.0f, 1.0f);
-      if (bk > 0.002f) gfx_rrect(bx, by, bw * bk, bh, 5.0f, RGBA(255, 255, 255, 70));
-      if (pk > 0.002f) gfx_rrect(bx, by, bw * pk, bh, 5.0f, ACC);
+      if (bk > 0.002f) gfx_rrect(bx, by, bw * bk, bh, 4.0f, RGBA(255, 255, 255, 88));
+      if (pk > 0.002f) gfx_rrect(bx, by, bw * pk, bh, 4.0f, ACC);
       if (osdRow == 0) {
-        gfx_rrect(bx + bw * pk - 9.0f, by - 4.0f, 18.0f, 18.0f, 9.0f, RGB(255, 255, 255));
+        gfx_circle(bx + bw * pk, by + bh * 0.5f, 10.0f, RGB(255, 255, 255));
       }
     }
 
     if (seekBadgeTxt[0] && app_now() < seekBadgeUntil) {
       float sbx = bx + (dur > 0.5 ? bw * clampf((float)(pos / dur), 0.04f, 0.96f) : bw * 0.5f);
       float sbw = text_width(seekBadgeTxt, 18, 800, 0) + 26.0f;
-      gfx_rrect(sbx - sbw * 0.5f, by - 40.0f, sbw, 30.0f, 10.0f, ACC);
+      gfx_rrect(sbx - sbw * 0.5f, by - 40.0f, sbw, 30.0f, 15.0f, ACC);
       text_draw(seekBadgeTxt, sbx, by - 34.0f, 18, 800, RGB(10, 14, 24), 0, 0, ALIGN_CENTER);
     }
 
@@ -1011,14 +1086,14 @@ void player_draw(void) {
       char tRem[32], tTot[32];
       fmt_time(dur - pos, tRem, sizeof tRem);
       fmt_time(dur, tTot, sizeof tTot);
-      snprintf(tDur, sizeof tDur, "-%s   ·   %s", tRem, tTot);
+      snprintf(tDur, sizeof tDur, "-%s  ·  %s", tRem, tTot);
     } else {
       fmt_time(dur, tDur, sizeof tDur);
     }
-    text_draw(tPos, bx, by + 18.0f, 18, 600, RGB(226, 232, 240), 0, 0, ALIGN_LEFT);
-    text_draw(tDur, bx + bw, by + 18.0f, 18, 600, RGBA(148, 163, 184, 220), 0, 0, ALIGN_RIGHT);
+    text_draw(tPos, bx, by + 16.0f, 18, 600, RGBA(241, 245, 249, 235), 0, 0, ALIGN_LEFT);
+    text_draw(tDur, bx + bw, by + 16.0f, 18, 600, RGBA(203, 213, 225, 210), 0, 0, ALIGN_RIGHT);
 
-    /* Action Dock (10 compact buttons) */
+    /* Floating translucent pill buttons (10 compact actions, no enclosing box) */
     char spdLbl[16], slpLbl[20];
     snprintf(spdLbl, sizeof spdLbl, "%.2gx", SPEEDS[speedIdx]);
     if (sleepTimer.active) {
@@ -1033,23 +1108,22 @@ void player_draw(void) {
     lbls[3] = spdLbl;
     lbls[7] = slpLbl;
 
-    float btnY = hy + 162.0f;
-    float btnH = 54.0f;
-    float curX = hx + 36.0f;
+    float btnY = SB_H - 84.0f;
+    float btnH = 48.0f;
+    float curX = bx;
     for (int i = 0; i < 10; i++) {
       float tw = text_width(lbls[i], 19, 600, 0);
-      float btnW = tw + 38.0f;
-      if (i == 9) curX = hx + hw - 36.0f - btnW; /* Pin VLC cleanly on right */
+      float btnW = tw + 36.0f;
+      if (i == 9) curX = bx + bw - btnW; /* Pin VLC cleanly on right */
       int foc = (osdRow == 1 && dockIdx == i);
       if (foc) {
-        gfx_rrect(curX, btnY, btnW, btnH, 14.0f, ACC);
-        text_draw(lbls[i], curX + btnW * 0.5f, btnY + 14.0f, 20, 700, RGB(10, 14, 24), 0, 0, ALIGN_CENTER);
+        gfx_rrect(curX, btnY, btnW, btnH, 24.0f, ACC);
+        text_draw(lbls[i], curX + btnW * 0.5f, btnY + 12.0f, 19, 700, RGB(10, 14, 24), 0, 0, ALIGN_CENTER);
       } else {
-        gfx_rrect(curX, btnY, btnW, btnH, 14.0f, RGBA(255, 255, 255, 22));
-        gfx_ring(curX, btnY, btnW, btnH, 14.0f, 1.0f, RGBA(255, 255, 255, 40));
-        text_draw(lbls[i], curX + btnW * 0.5f, btnY + 14.0f, 20, 600, RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
+        lglass_shell(curX, btnY, btnW, btnH, 24.0f, RGBA(12, 16, 26, 120), 0.85f);
+        text_draw(lbls[i], curX + btnW * 0.5f, btnY + 12.0f, 19, 600, RGB(241, 245, 249), 0, 0, ALIGN_CENTER);
       }
-      curX += btnW + 14.0f;
+      curX += btnW + 12.0f;
     }
   }
 

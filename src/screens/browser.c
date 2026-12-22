@@ -1,6 +1,7 @@
 #include "screens/browser.h"
 #include "screens/player.h"
 #include "core/app.h"
+#include "core/badges.h"
 #include "core/keys.h"
 #include "core/m3u.h"
 #include "core/ratings.h"
@@ -392,6 +393,21 @@ static void browser_draw(void) {
             }
           }
           if (focused) gfx_ring_out(x, y, cw, imgH, 16.0f, 4.0f, ACC);
+          {
+            const char *qb = quality_badge_of(it->title, it->category);
+            if (qb[0] && strcmp(qb, "SD") != 0 && strcmp(qb, "HD") != 0) {
+              float qtw = text_width(qb, 14, 800, 0) + 16.0f;
+              float qx = x + 10.0f;
+              float qy = y + 10.0f;
+              uint32_t qcol = !strcmp(qb, "DV") ? RGB(245, 197, 24)
+                            : !strcmp(qb, "4K") ? ACC
+                            : !strcmp(qb, "HDR") ? RGB(52, 211, 153)
+                            : RGB(186, 230, 253);
+              gfx_rrect(qx, qy, qtw, 26.0f, 7.0f, RGBA(10, 14, 24, 225));
+              gfx_ring(qx, qy, qtw, 26.0f, 7.0f, 1.2f, qcol);
+              text_draw(qb, qx + qtw * 0.5f, qy + 4.0f, 14, 800, qcol, 0, 0, ALIGN_CENTER);
+            }
+          }
           if (strcmp(store_get("poster_badges", "off"), "on") == 0) {
             char bTxt[32];
             int bSrc = tmdb_cached_badge(it->title, atoi(it->releaseDate), it->isSeries, bTxt, sizeof bTxt);
@@ -424,6 +440,21 @@ static void browser_draw(void) {
                 else { dw = bw; dh = bw / asp; }
               }
               gfx_image(tex, x + 10.0f + (bw - dw) * 0.5f, y + 14.0f + (bh - dh) * 0.5f, dw, dh, 10.0f, 0xffffffffu, 0, 0, 1, 1);
+            }
+          }
+          {
+            const char *qb = quality_badge_of(it->title, it->category);
+            if (qb[0] && strcmp(qb, "SD") != 0 && strcmp(qb, "HD") != 0) {
+              float qtw = text_width(qb, 13, 800, 0) + 14.0f;
+              float qx = x + cw - qtw - 18.0f;
+              float qy = y + 18.0f;
+              uint32_t qcol = !strcmp(qb, "DV") ? RGB(245, 197, 24)
+                            : !strcmp(qb, "4K") ? ACC
+                            : !strcmp(qb, "HDR") ? RGB(52, 211, 153)
+                            : RGB(186, 230, 253);
+              gfx_rrect(qx, qy, qtw, 24.0f, 6.0f, RGBA(10, 14, 24, 225));
+              gfx_ring(qx, qy, qtw, 24.0f, 6.0f, 1.2f, qcol);
+              text_draw(qb, qx + qtw * 0.5f, qy + 4.0f, 13, 800, qcol, 0, 0, ALIGN_CENTER);
             }
           }
           float ty = y + imgH + 22.0f;

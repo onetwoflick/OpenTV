@@ -11,9 +11,11 @@
    Handles VID_ERROR, prolonged VID_LOADING/VID_BUFFERING, and frozen VOD playheads.
    Respects pauses and seeks, cancels cleanly on channel/stream change, and preserves VOD resume position. */
 
-#define SR_LOADING_TIMEOUT_MS   12000u
-#define SR_BUFFERING_TIMEOUT_MS 10000u
-#define SR_VOD_FREEZE_MS        12000u
+#define SR_LOADING_TIMEOUT_MS       12000u
+#define SR_BUFFERING_TIMEOUT_MS     10000u
+#define SR_VOD_LOADING_TIMEOUT_MS   30000u
+#define SR_VOD_BUFFERING_TIMEOUT_MS 22000u
+#define SR_VOD_FREEZE_MS            22000u
 #define SR_HEALTHY_MS           2000u
 #define SR_RETRY_BACKOFF_1_MS   1500u
 #define SR_RETRY_BACKOFF_2_MS   3000u
@@ -45,6 +47,7 @@ typedef struct {
   uint32_t lastAdvanceMs;
   double   lastPlayPos;
   double   lastGoodVodPos;
+  double   lastBufEnd;
   uint32_t lastActionMs;
   int      waitingBackoff;
   uint32_t backoffMs;
@@ -123,6 +126,7 @@ static inline void recovery_reset(StreamRecovery *r, int isLive, int nstreams, i
   r->curStreamIdx = (curStreamIdx >= 0 && curStreamIdx < r->nstreams) ? curStreamIdx : 0;
   r->stateSinceMs = nowMs;
   r->playingSinceMs = 0;
+  r->lastBufEnd = 0.0;
   r->lastAdvanceMs = nowMs;
   r->lastState = -1;
 }
@@ -201,6 +205,17 @@ static inline RecoveryAction recovery_trigger(StreamRecovery *r, int immediateBa
   return SR_EXHAUSTED;
 }
 
+/* Record forward buffer progress so heavy 4K MKV downloads are never killed mid-load. */
+static inline void recovery_note_buffer(StreamRecovery *r, double bufferedEndSec, uint32_t nowMs) {
+  if (!r || r->isLive || r->exhausted) return;
+  if (bufferedEndSec > r->lastBufEnd + 0.25) {
+    r->lastBufEnd = bufferedEndSec;
+    if (r->lastState == VID_LOADING || r->lastState == VID_BUFFERING) {
+      r->stateSinceMs = nowMs;
+    }
+  }
+}
+
 /* Called each player_tick(). Returns the action the player should perform. */
 static inline RecoveryAction recovery_tick(StreamRecovery *r, VidState state, double posSec,
                                            int seeking, uint32_t nowMs, int *outStreamIdx) {
@@ -269,14 +284,16 @@ static inline RecoveryAction recovery_tick(StreamRecovery *r, VidState state, do
   }
 
   if (state == VID_LOADING) {
-    if ((uint32_t)(nowMs - r->stateSinceMs) >= SR_LOADING_TIMEOUT_MS) {
+    uint32_t lim = r->isLive ? SR_LOADING_TIMEOUT_MS : SR_VOD_LOADING_TIMEOUT_MS;
+    if ((uint32_t)(nowMs - r->stateSinceMs) >= lim) {
       return recovery_trigger(r, 0, nowMs, outStreamIdx);
     }
     return SR_NONE;
   }
 
   if (state == VID_BUFFERING) {
-    if ((uint32_t)(nowMs - r->stateSinceMs) >= SR_BUFFERING_TIMEOUT_MS) {
+    uint32_t lim = r->isLive ? SR_BUFFERING_TIMEOUT_MS : SR_VOD_BUFFERING_TIMEOUT_MS;
+    if ((uint32_t)(nowMs - r->stateSinceMs) >= lim) {
       return recovery_trigger(r, 0, nowMs, outStreamIdx);
     }
     return SR_NONE;

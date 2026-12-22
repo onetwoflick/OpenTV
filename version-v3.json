@@ -1,11 +1,11 @@
 {
-  "versionCode": 147,
-  "versionName": "3.2.13",
+  "versionCode": 150,
+  "versionName": "3.2.14",
   "appName": "OpenTV",
   "channel": "v3-native",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/OpenTV-v3.apk",
-  "sha256": "c66485b0d9c7864327b514a81f6b57ea487d2dcbe6725ee525106e47e675b8eb",
+  "sha256": "dd41b0f2938d8d539be9b557a825319ae8337d106e1df3e9e6efa4b0c1a95161",
   "githubUrl": "https://github.com/onetwoflick/OpenTV/tree/v3-native",
   "releaseDate": "2026-12-21",
-  "releaseNotes": "OpenTV v3.2.13: Interactive Audio & Subtitle track panels with live styling, forced subtitle detection, and preserved audio re-sync; refined player timeline with time remaining and seek badge, accelerated seeking (10s to 2m), Playback Info overlay, next-episode countdown, optional sleep timer (15-90 min), subtitles clipped under bottom seek bar, separate Subtitle Languages picker, and faster 1-request All Series loading."
+  "releaseNotes": "OpenTV v3.2.14: Fix 4K TV show startup stall/reconnect loops with longer VOD grace periods and buffer-progress detection; sleek transparent floating player bar (no opaque slab, no resolution text on seek bar); Live TV Favourites & Recent channels row; color-coded DV/4K/HDR/FHD quality badges; upgraded TV Series page with Watched tags, Resume progress bars, Next Up pill, and full Onn Google TV remote D-pad + OK support."
 }

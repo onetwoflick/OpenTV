@@ -1,3 +1,6 @@
+3.2.16-beta.19  ·  155
+Fix Continue Watching -> Details for TV series: persist seriesId in Continue Watching, strip episode suffix for TMDB/title matching, and fall back to resolving older entries from the browse pool so all seasons, episodes, and Play work identically to normal series pages.
+
 3.2.15-beta.18  ·  153
 Fix buffering regression (restore 16 MB chunks, 2.5s start / 5s rebuffer cushion while keeping redirect cache); un-cap All Series with progressive background wave loading (first shows appear fast, rest load silently in background); Continue Watching groups episodes per series, opens Details on Back from player, and adds a Details button; TV Series auto-focuses first unwatched episode.
 

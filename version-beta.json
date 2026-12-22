@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 153,
-  "versionName": "3.2.15-beta.18",
+  "versionCode": 155,
+  "versionName": "3.2.16-beta.19",
   "channel": "beta",
-  "releaseNotes": "Fix buffering regression (restore 16 MB chunks, 2.5s start / 5s rebuffer cushion while keeping redirect cache); un-cap All Series with progressive background wave loading (first shows appear fast, rest load silently in background); Continue Watching groups episodes per series, opens Details on Back from player, and adds a Details button; TV Series auto-focuses first unwatched episode.",
+  "releaseNotes": "Fix Continue Watching -> Details for TV series: persist seriesId in Continue Watching, strip episode suffix for TMDB/title matching, and fall back to resolving older entries from the browse pool so all seasons, episodes, and Play work identically to normal series pages.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "b7665485eca80697437dae3e0a8fa0942a83253a1500c20459adac9333fb95a5"
+  "sha256": "a757c6f8a7075aff1bab758951eb2f16faf355a427a6c4ef049e36d0445054b6"
 }

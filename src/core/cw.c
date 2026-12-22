@@ -33,12 +33,16 @@ static void cw_load_once(void) {
     cJSON *p = cJSON_GetObjectItem(el, "p");
     cJSON *d = cJSON_GetObjectItem(el, "d");
     cJSON *s = cJSON_GetObjectItem(el, "s");
+    cJSON *sid = cJSON_GetObjectItem(el, "sid");
+    cJSON *id = cJSON_GetObjectItem(el, "id");
     if (cJSON_IsString(l)) snprintf(it->logo, sizeof it->logo, "%s", l->valuestring);
     if (cJSON_IsString(c)) snprintf(it->category, sizeof it->category, "%s", c->valuestring);
     if (cJSON_IsString(r)) snprintf(it->releaseDate, sizeof it->releaseDate, "%s", r->valuestring);
     it->posSec = cJSON_IsNumber(p) ? p->valuedouble : 0.0;
     it->durSec = cJSON_IsNumber(d) ? d->valuedouble : 0.0;
     it->isSeries = cJSON_IsNumber(s) ? (int)s->valuedouble : 0;
+    it->seriesId = cJSON_IsNumber(sid) ? (long)sid->valuedouble : 0;
+    it->streamId = cJSON_IsNumber(id) ? (long)id->valuedouble : 0;
   }
   cJSON_Delete(arr);
 }
@@ -55,6 +59,8 @@ static void cw_persist(void) {
     cJSON_AddNumberToObject(o, "p", g_cw[i].posSec);
     cJSON_AddNumberToObject(o, "d", g_cw[i].durSec);
     cJSON_AddNumberToObject(o, "s", g_cw[i].isSeries);
+    if (g_cw[i].seriesId > 0) cJSON_AddNumberToObject(o, "sid", (double)g_cw[i].seriesId);
+    if (g_cw[i].streamId > 0) cJSON_AddNumberToObject(o, "id", (double)g_cw[i].streamId);
     cJSON_AddItemToArray(arr, o);
   }
   char *s = cJSON_PrintUnformatted(arr);
@@ -122,6 +128,8 @@ void cw_save(const OtvItem *item, const char *streamUrl, double posSec, double d
   entry.posSec = posSec;
   entry.durSec = durSec;
   entry.isSeries = item->isSeries;
+  entry.seriesId = item->seriesId;
+  entry.streamId = item->streamId;
 
   if (found >= 0) {
     for (int i = found; i > 0; i--) g_cw[i] = g_cw[i - 1];

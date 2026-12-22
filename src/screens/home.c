@@ -197,6 +197,8 @@ static int home_key(int k) {
         it.isVod = 1;
         it.isXtream = 1;
         it.isSeries = c->isSeries;
+        it.seriesId = c->seriesId;
+        it.streamId = c->streamId;
         if (cwBtn == 3) {
           cw_remove(c->streamUrl);
           int rem = cw_count();
@@ -206,6 +208,10 @@ static int home_key(int k) {
           return 1;
         }
         if (cwBtn == 2) {
+          if (it.isSeries) {
+            char *sep = strstr(it.title, " - S");
+            if (sep && sep > it.title) *sep = 0;
+          }
           app_go(SCR_DETAIL, &it, 0);
           sound_play(SND_PLAY);
           return 1;

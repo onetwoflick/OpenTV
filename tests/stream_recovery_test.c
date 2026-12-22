@@ -69,11 +69,11 @@ int run_recovery_tests(void) {
   if ((rc = check(recovery_tick(&r, VID_ERROR, 0.0, 0, 5600, &next) == SR_RECONNECT, 23))) return rc;
   if ((rc = check(recovery_tick(&r, VID_ERROR, 0.0, 0, 5700, &next) == SR_EXHAUSTED, 24))) return rc;
 
-  /* 7. Frozen VOD playhead triggers reconnect after 12s and preserves position */
+  /* 7. Frozen VOD playhead triggers reconnect after 22s and preserves position */
   recovery_reset(&r, 0, 1, 0, 1000);
   if ((rc = check(recovery_tick(&r, VID_PLAYING, 250.0, 0, 1000, &next) == SR_NONE, 25))) return rc;
-  if ((rc = check(recovery_tick(&r, VID_PLAYING, 250.0, 0, 12999, &next) == SR_NONE, 26))) return rc;
-  if ((rc = check(recovery_tick(&r, VID_PLAYING, 250.0, 0, 13000, &next) == SR_RECONNECT, 27))) return rc;
+  if ((rc = check(recovery_tick(&r, VID_PLAYING, 250.0, 0, 22999, &next) == SR_NONE, 26))) return rc;
+  if ((rc = check(recovery_tick(&r, VID_PLAYING, 250.0, 0, 23000, &next) == SR_RECONNECT, 27))) return rc;
   if ((rc = check(r.lastGoodVodPos == 250.0, 28))) return rc;
 
   /* 8. Live TV non-advancing pos during VID_PLAYING does NOT false-trigger stall, reports SR_HEALTHY at 2s */
@@ -111,6 +111,14 @@ int run_recovery_tests(void) {
   for (int i = 0; i < 40; i++) stream_mem_put(&m, stream_mem_hash("CH", 100 + i), i % 3, 1000);
   if ((rc = check(stream_mem_get(&m, stream_mem_hash("CH", 139), 3, 1000) == (39 % 3), 43))) return rc;
   if ((rc = check(stream_mem_get(&m, stream_mem_hash("CH", 100), 3, 1000) == -1, 44))) return rc;
+
+  /* 12. VOD 4K MKV grace period: 30s loading + active buffer progress prevents premature reconnect */
+  recovery_reset(&r, 0, 1, 0, 1000);
+  if ((rc = check(recovery_tick(&r, VID_LOADING, 0.0, 0, 1000, &next) == SR_NONE, 45))) return rc;
+  if ((rc = check(recovery_tick(&r, VID_LOADING, 0.0, 0, 25000, &next) == SR_NONE, 46))) return rc;
+  recovery_note_buffer(&r, 4.5, 25000);
+  if ((rc = check(recovery_tick(&r, VID_LOADING, 0.0, 0, 50000, &next) == SR_NONE, 47))) return rc;
+  if ((rc = check(recovery_tick(&r, VID_LOADING, 0.0, 0, 56000, &next) == SR_RECONNECT, 48))) return rc;
 
   return 0;
 }

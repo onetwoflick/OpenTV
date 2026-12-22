@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 148,
-  "versionName": "3.2.13-beta.15",
+  "versionCode": 149,
+  "versionName": "3.2.13-beta.16",
   "channel": "beta",
-  "releaseNotes": "Live TV Favourites & Recent channels row (Yellow button to star in player), color-coded DV/4K/HDR/FHD quality badges on posters and Live TV cards, and an upgraded TV Series page with Watched tags, Resume progress bars, Next Up pill, season completion bar, and Info/Green toggle to mark episodes watched.",
+  "releaseNotes": "Fix 4K TV show startup stall/reconnect loops with longer VOD grace periods and buffer-progress detection; sleek transparent floating player bar (no opaque slab, no resolution text on seek bar); full Onn Google TV remote support with D-pad + OK buttons for Live TV Fav/Aspect/Stream and TV Series Watched toggles.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "19b1894d466ea26f42602dd85752fc6895bc9e782fd246a7da6ccdf8020eb2a3"
+  "sha256": "5c4f2776fc9be1d4e0c3b107ac86b2d44f59492b3fffdf5625f59bdad3043c30"
 }

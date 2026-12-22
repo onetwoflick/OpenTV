@@ -95,7 +95,7 @@ public final class VideoPlane {
         if (subs == null) return;
         if (osdOpen && subs.getWidth() > 0 && subs.getHeight() > 0) {
             /* Clip subtitles strictly above the VOD bottom bar (hy = 770 / 1080) so they sit under it. */
-            int bottom = Math.round(subs.getHeight() * (768f / 1080f));
+            int bottom = Math.round(subs.getHeight() * (820f / 1080f));
             subs.setClipBounds(new android.graphics.Rect(0, 0, subs.getWidth(), bottom));
         } else {
             subs.setClipBounds(null);
@@ -166,7 +166,7 @@ public final class VideoPlane {
             .setPrioritizeTimeOverSizeThresholds(false)
             .build();
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
-            .setUserAgent("VLC/3.0.20 LibVLC/3.0.20").setConnectTimeoutMs(12000).setReadTimeoutMs(12000);
+            .setUserAgent("VLC/3.0.20 LibVLC/3.0.20").setConnectTimeoutMs(15000).setReadTimeoutMs(15000);
         DataSource.Factory dsFactory = live
             ? new DefaultDataSource.Factory(a, http)
             : new DefaultDataSource.Factory(a, () -> new ChunkedVodDataSource(http.createDataSource()));

@@ -30,6 +30,7 @@ static float epScrollY = 0.0f;
 static float epTargetScrollY = 0.0f;
 
 static int focusRow = 0; /* Movie: 0 = Buttons, 1 = Cast | Series: 0 = Seasons, 1 = Episodes */
+static int epCol = 0; /* Series ep row: 0 = Play Episode, 1 = Toggle Watched */
 static int btnIdx = 0;
 static int castIdx = 0;
 
@@ -81,6 +82,7 @@ static void detail_enter(const void *params) {
   castIdx = 0;
   seasonIdx = 0;
   epIdx = 0;
+  epCol = 0;
   epScrollY = 0.0f;
   epTargetScrollY = 0.0f;
 
@@ -117,9 +119,9 @@ static int detail_key(int k) {
 
     if (focusRow == 0) {
       if (k == K_UP) { topnav_focus((int)activeModeTab); return 1; }
-      if (k == K_LEFT && seasonIdx > 0) { seasonIdx--; epIdx = 0; epTargetScrollY = 0; sound_focus(); return 1; }
-      if (k == K_RIGHT && seasonIdx + 1 < ns) { seasonIdx++; epIdx = 0; epTargetScrollY = 0; sound_focus(); return 1; }
-      if (k == K_DOWN && ne > 0) { focusRow = 1; epIdx = 0; epTargetScrollY = 0; sound_focus(); return 1; }
+      if (k == K_LEFT && seasonIdx > 0) { seasonIdx--; epIdx = 0; epCol = 0; epTargetScrollY = 0; sound_focus(); return 1; }
+      if (k == K_RIGHT && seasonIdx + 1 < ns) { seasonIdx++; epIdx = 0; epCol = 0; epTargetScrollY = 0; sound_focus(); return 1; }
+      if (k == K_DOWN && ne > 0) { focusRow = 1; epIdx = 0; epCol = 0; epTargetScrollY = 0; sound_focus(); return 1; }
       if (k == K_OK && ne > 0) { focusRow = 1; sound_focus(); return 1; }
       return 1;
     } else {
@@ -128,6 +130,8 @@ static int detail_key(int k) {
         else { focusRow = 0; sound_focus(); }
         return 1;
       }
+      if (k == K_RIGHT && epCol == 0) { epCol = 1; sound_focus(); return 1; }
+      if (k == K_LEFT && epCol == 1) { epCol = 0; sound_focus(); return 1; }
       if (k == K_DOWN && epIdx + 1 < ne) {
         epIdx++;
         ensure_ep_visible();
@@ -143,6 +147,12 @@ static int detail_key(int k) {
       }
       if (k == K_OK && ne > 0) {
         const OtvSeason *sn = &serInfo.seasons[seasonIdx];
+        if (epCol == 1) {
+          int nw = ep_toggle_watched(sn->eps[epIdx].streamUrl);
+          toast(nw ? "Marked as Watched" : "Marked as Unwatched", 1800, "SERIES");
+          sound_play(SND_TOGGLE);
+          return 1;
+        }
         player_play_episode_list(curItem.title, sn->eps, sn->count, epIdx, curItem.logo);
         sound_play(SND_PLAY);
         return 1;
@@ -329,7 +339,7 @@ static void detail_draw(void) {
           float frac = (float)watchedCnt / (float)sn->count;
           gfx_rrect(pbx, pby, pbw * frac, 6.0f, 3.0f, RGB(52, 211, 153));
         }
-        text_draw("OK: Play   ·   Info / Green: Toggle Watched", ix + iw, 480.0f, 16, 500, RGBA(148, 163, 184, 210), 0, 0, ALIGN_RIGHT);
+        text_draw("OK: Play   ·   Right: Toggle Watched", ix + iw, 480.0f, 16, 500, RGBA(148, 163, 184, 210), 0, 0, ALIGN_RIGHT);
       }
 
       /* Episodes List */
@@ -338,7 +348,9 @@ static void detail_draw(void) {
         float ey = ey0 + i * 94.0f - epScrollY;
         if (ey < ey0 - 46.0f || ey > SB_H - 36.0f) continue;
         const OtvEpisode *ep = &sn->eps[i];
-        int foc = (focusRow == 1 && !topNav.active && epIdx == i);
+        int focRow = (focusRow == 1 && !topNav.active && epIdx == i);
+        int foc = (focRow && epCol == 0);
+        int focWatch = (focRow && epCol == 1);
         int watched = ep_is_watched(ep->streamUrl);
         const OtvCwItem *epCw = (!watched) ? cw_find(ep->streamUrl) : NULL;
         int isResume = (epCw && epCw->posSec > 10.0);
@@ -386,12 +398,21 @@ static void detail_draw(void) {
           stBg = foc ? RGB(10, 14, 24) : RGBA(245, 197, 24, 42);
           stFg = RGB(245, 197, 24);
         }
+        if (focWatch && !watched) {
+          stTxt = "MARK WATCHED";
+          stBg = ACC;
+          stFg = RGB(10, 14, 24);
+        } else if (focWatch && watched) {
+          stTxt = "✓ WATCHED";
+          stBg = RGB(52, 211, 153);
+          stFg = RGB(10, 14, 24);
+        }
         if (stTxt) {
           float sw = text_width(stTxt, 15, 800, 0) + 24.0f;
           float sx = ix + iw - sw - 18.0f;
           float sy = ey + 24.0f;
           gfx_rrect(sx, sy, sw, 32.0f, 10.0f, stBg);
-          gfx_ring(sx, sy, sw, 32.0f, 10.0f, 1.2f, stFg);
+          gfx_ring(sx, sy, sw, 32.0f, 10.0f, focWatch ? 2.5f : 1.2f, focWatch ? RGB(255, 255, 255) : stFg);
           text_draw(stTxt, sx + sw * 0.5f, sy + 7.0f, 15, 800, stFg, 0, 0, ALIGN_CENTER);
         }
 

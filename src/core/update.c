@@ -1,4 +1,5 @@
 #include "core/update.h"
+#include "core/otv_ver.h"
 #include "core/app.h"
 #include "core/net.h"
 #include "core/store.h"

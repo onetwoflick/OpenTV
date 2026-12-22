@@ -137,12 +137,12 @@ static Img *find(const char *url, unsigned h) { for (Img *i = table[h % BUCKETS]
 /* the picture as it is drawn is kept too, re-encoded small (a poster at its card size is ~15 KB of JPEG, logos a
    small PNG for their transparency): the next visit decodes that in a few ms instead of the full-size original */
 typedef struct { unsigned char *b; size_t n, cap; } WBuf;
-static void wbuf_put(void *ctx, void *data, int size) { WBuf *w = ctx; if (w->n + size > w->cap) { w->cap = (w->n + size) * 2; w->b = realloc(w->b, w->cap); } memcpy(w->b + w->n, data, size); w->n += size; }
+static void wbuf_put(void *ctx, void *data, int size) { WBuf *w = ctx; if (w->n + size > w->cap) { size_t nc = (w->n + size) * 2; unsigned char *nb = realloc(w->b, nc); if (!nb) return; w->b = nb; w->cap = nc; } memcpy(w->b + w->n, data, size); w->n += size; }
 static void small_save(const Img *im, const unsigned char *px, int w, int h) {
   if (!strncmp(im->src, "file://", 7) || w * h > 1280 * 720) return;
   int opaque = 1; for (long i = 3, n = (long)w * h * 4; i < n; i += 4) if (px[i] != 255) { opaque = 0; break; }
-  WBuf b = { 0 }; int ok;
-  if (opaque) { unsigned char *rgb = malloc((size_t)w * h * 3); for (long i = 0, n = (long)w * h; i < n; i++) { rgb[i * 3] = px[i * 4]; rgb[i * 3 + 1] = px[i * 4 + 1]; rgb[i * 3 + 2] = px[i * 4 + 2]; }
+  WBuf b = { 0 }; int ok = 0;
+  if (opaque) { unsigned char *rgb = malloc((size_t)w * h * 3); if (!rgb) return; for (long i = 0, n = (long)w * h; i < n; i++) { rgb[i * 3] = px[i * 4]; rgb[i * 3 + 1] = px[i * 4 + 1]; rgb[i * 3 + 2] = px[i * 4 + 2]; }
     ok = stbi_write_jpg_to_func(wbuf_put, &b, w, h, 3, rgb, 90); free(rgb); }
   else ok = stbi_write_png_to_func(wbuf_put, &b, w, h, 4, px, w * 4);
   if (ok && b.n) { char key[2400]; snprintf(key, sizeof key, "sm:%dx%d:%s", im->w, im->h, im->url); cache_write(key, b.b, b.n); }
@@ -173,7 +173,7 @@ static void load_(Img *im) {
   char key[2048]; snprintf(key, sizeof key, "img:%s", im->src);
   size_t len = 0; unsigned char *data = cache_read(key, 14 * 86400, &len);
   int fromNet = 0;
-  if (!data && !strncmp(im->src, "file://", 7)) { FILE *f = fopen(im->src + 7, "rb"); if (f) { fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET); if (n > 0) { data = malloc(n); len = fread(data, 1, n, f); } fclose(f); } } /* a bundled picture */
+  if (!data && !strncmp(im->src, "file://", 7)) { FILE *f = fopen(im->src + 7, "rb"); if (f) { fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET); if (n > 0) { data = malloc((size_t)n); if (data) len = fread(data, 1, (size_t)n, f); } fclose(f); } } /* a bundled picture */
   else if (!data) { char nk[2100]; snprintf(nk, sizeof nk, "neg:%s", im->src); char np[1200];
     if (cache_file(nk, 86400, np, sizeof np)) { __atomic_add_fetch(&stNeg, 1, __ATOMIC_RELAXED); im->gone = 1; im->fails++; im->failAt = mono_s(); im->state = 3; return; } /* missing yesterday: not asked again for a day */
     int st; data = net_fetch_sync(im->src, &len, &st, 20000); fromNet = 1;
@@ -240,7 +240,7 @@ static void decode_part(Img *im, unsigned char *data, size_t len, int fromNet, c
     int shape = im->fit % 10; float cx = 0, cy = 0, cw = (float)w, ch = (float)h, ba = (float)im->w / im->h, ta = (float)w / h;
     if (shape > 0) { if (ta > ba) { cw = h * ba; cx = (w - cw) / 2; } else if (ta < ba) { ch = w / ba; cy = shape == 2 ? 0 : (h - ch) / 2; } }
     unsigned char *out = resample(px, w, h, cx, cy, cw, ch, im->w, im->h);
-    free(px); if (!out) { im->state = 3; return; }
+    free(px); if (!out) { im->fails++; im->failAt = mono_s(); im->state = 3; return; }
     if (im->fit >= 10) soften(out, im->w, im->h);
     im->saveLater = 1; /* its small copy (before the corners: they are put back on load) is made out of the decode slot */
     im->px = out; im->pw = im->w; im->ph = im->h; im->pch = 4; im->aspect = ba; return;
@@ -269,7 +269,7 @@ static void *worker(void *a) { plat_thread_background(10); int wid = (int)(intpt
     if (im->px && im->pch == 4) { int op = 1; for (long i = 3, n = (long)im->pw * im->ph * 4; i < n; i += 4) if (im->px[i] != 255) { op = 0; break; } im->opaque = op; } else im->opaque = 0; /* (a JPEG poster or backdrop: every pixel opaque) */
     pthread_mutex_lock(&mu); if (wid < WORKERS_MAX) busy[wid] = NULL;
     if (im->state != 3) im->state = 2;
-    done_push(im);
+    if (im->px) done_push(im);
     pthread_mutex_unlock(&mu);
   }
   return NULL;
@@ -297,8 +297,17 @@ void img_frame(void) { frameNo++;
       char k[2400]; snprintf(k, sizeof k, "img:%s", i->src); cache_basename(k, nm[n++], 40); snprintf(k, sizeof k, "sm:%dx%d:%s", i->w, i->h, i->url); cache_basename(k, nm[n++], 40); }
     cache_protect_set((const char (*)[40])nm, n); } }
 
-/* a full queue leaves the picture waiting (state 5), asked again on its next request, never failed for good */
+/* a full queue drops stale off-screen entries first; if still full, leaves the picture waiting (state 5), asked again on its next request */
 static void enqueue_at(Img *im, int front) { pthread_mutex_lock(&mu);
+  if (qn >= 1024) {
+    int w = 0;
+    for (int i = 0; i < qn; i++) {
+      Img *p = pend[i];
+      if (!p->pin && !p->urgent && !p->wantPal && frameNo - p->lastUse > 30) { p->state = 2; p->wantTex = 0; continue; }
+      pend[w++] = p;
+    }
+    qn = w;
+  }
   if (qn < 1024) { q_push(im, front); im->state = 0; pthread_cond_signal(&cv); } else im->state = 5;
   pthread_mutex_unlock(&mu); }
 static void enqueue(Img *im) { enqueue_at(im, 0); }
@@ -308,11 +317,14 @@ static Img *request_as(const char *key, const char *src, int w, int h, int fit, 
   unsigned hs = fnv(key); Img *im = find(key, hs);
   if (im) { im->lastUse = frameNo; if (!pfMode && im->pfOnly) { im->pfOnly = 0; if (!im->tex) im->askAt = mono_s(); } /* (wanted on screen from now: its wait counts from here) */ if (im->state == 5) enqueue(im);
     if (im->state == 3 && !im->gone && im->fails > 0 && im->fails < 6 && mono_s() - im->failAt > 1.5 * (1 << (im->fails - 1))) { fprintf(stderr, "[img] again (%d) %s\n", im->fails, im->src); enqueue(im); } /* failed (a network blip): asked for again, it tries again after 1.5, 3, 6, 12, 24 s */
-    if (!im->wantTex) { im->wantTex = 1; if (im->state == 2 && !im->tex && !im->px) { if (im->evictAt > 0 && mono_s() - im->evictAt < 10) stRe++; im->askAt = mono_s(); im->state = 0; enqueue(im); } } /* it was loaded for its colours only (or let go): now load it to draw */
+    if (!im->wantTex) { im->wantTex = 1; pthread_mutex_lock(&mu); int re = (im->state == 2 && !im->tex && !im->px && !im->inDone); pthread_mutex_unlock(&mu); if (re) { if (im->evictAt > 0 && mono_s() - im->evictAt < 10) stRe++; im->askAt = mono_s(); enqueue(im); } } /* it was loaded for its colours only (or let go): now load it to draw */
     return im; }
   if (pfMode && usedBytes > budgetBytes * 9 / 10) return NULL; /* a look-ahead never crowds out what is on screen */
   if (drawScale != 1) { w = (int)(w * drawScale + 0.999f); h = (int)(h * drawScale + 0.999f); radius *= drawScale; }
-  im = calloc(1, sizeof *im); im->url = strdup(key); im->src = key == src ? im->url : strdup(src); im->hash = hs; im->w = w; im->h = h; im->fit = fit; im->radius = radius; im->lastUse = frameNo; im->askAt = mono_s();
+  im = calloc(1, sizeof *im); if (!im) return NULL;
+  im->url = strdup(key); if (!im->url) { free(im); return NULL; }
+  im->src = key == src ? im->url : strdup(src); if (!im->src) { free(im->url); free(im); return NULL; }
+  im->hash = hs; im->w = w; im->h = h; im->fit = fit; im->radius = radius; im->lastUse = frameNo; im->askAt = mono_s();
   im->wantTex = 1; im->pfOnly = pfMode;
   im->next = table[hs % BUCKETS]; table[hs % BUCKETS] = im;
   enqueue(im);
@@ -369,8 +381,10 @@ int img_palette(const char *url, int w, int h, int alpha, Palette *out) {
   if (im->state == 3) return -1;
   if (im->palReady) { *out = im->pal; return 1; }
   if (!im->wantPal) { im->wantPal = 1; im->palAlpha = alpha;
-    if ((im->state == 2 || im->tex) && !im->px) { /* already decoded without it: load again for the colours (not while its pixels wait to go up) */
-      pthread_mutex_lock(&mu); if (qn < 1024) { q_push(im, 0); pthread_cond_signal(&cv); } pthread_mutex_unlock(&mu); } }
+    pthread_mutex_lock(&mu);
+    if ((im->state == 2 || im->tex) && !im->px && !im->inDone && qn < 1024) { /* already decoded without it: load again for the colours (not while its pixels wait to go up) */
+      q_push(im, 0); im->state = 0; pthread_cond_signal(&cv); }
+    pthread_mutex_unlock(&mu); }
   return 0;
 }
 int img_failed(const char *url) { Img *im = find(url, fnv(url)); return im && im->state == 3; }
@@ -434,7 +448,7 @@ void img_release_unused(int keepMb) {
     for (int b = 0; b < BUCKETS; b++) for (Img *i = table[b]; i; i = i->next) if (i->tex && !i->pin && (!o || i->lastUse < o->lastUse)) o = i;
     if (!o) return;
     if (frameNo - o->lastUse < (strict ? 3u : 120u)) { if (!strict && usedBytes > keep + keep / 8) { strict = 1; n--; continue; } return; }
-    gfx_tex_recycle(o->tex, o->pw, o->ph, o->pch, 1); o->tex = 0; usedBytes -= o->bytes; o->bytes = 0; o->evictAt = mono_s(); stEvict++;
+    gfx_tex_recycle(o->tex, o->pw, o->ph, o->pch, 1); o->tex = 0; usedBytes -= o->bytes; if (usedBytes < 0) usedBytes = 0; o->bytes = 0; o->evictAt = mono_s(); stEvict++;
     /* loaded again (from its small copy) only when it is asked for again: queueing it at once made a loop under
        memory pressure (decode, upload, evict, decode...) that filled the queue, and a new backdrop could not get in */
     o->state = 2; o->wantTex = 0;
@@ -443,8 +457,20 @@ void img_release_unused(int keepMb) {
 /* every picture's texture let go but the pinned ones (the app in the background on a box with little memory: Android
    kills the biggest apps first; each comes back from its small copy when next asked for) */
 void img_release_all(void) {
+  if (upCur) {
+    gfx_tex_recycle(upCur->upTex, upCur->pw, upCur->ph, upCur->pch, 1);
+    upCur->upTex = 0; free(upCur->px); upCur->px = NULL; upCur->state = 2; upCur->wantTex = 0; upCur = NULL;
+  }
+  pthread_mutex_lock(&mu);
+  Img **pp = &doneHead;
+  while (*pp) {
+    Img *d = *pp;
+    if (!d->pin) { *pp = d->dnext; d->dnext = NULL; d->inDone = 0; dn--; free(d->px); d->px = NULL; d->state = 2; d->wantTex = 0; }
+    else pp = &d->dnext;
+  }
+  pthread_mutex_unlock(&mu);
   for (int b = 0; b < BUCKETS; b++) for (Img *i = table[b]; i; i = i->next) if (i->tex && !i->pin) {
-    gfx_tex_recycle(i->tex, i->pw, i->ph, i->pch, 1); i->tex = 0; usedBytes -= i->bytes; i->bytes = 0; i->evictAt = mono_s(); stEvict++; i->state = 2; i->wantTex = 0; } }
+    gfx_tex_recycle(i->tex, i->pw, i->ph, i->pch, 1); i->tex = 0; usedBytes -= i->bytes; if (usedBytes < 0) usedBytes = 0; i->bytes = 0; i->evictAt = mono_s(); stEvict++; i->state = 2; i->wantTex = 0; } }
 void img_cover_uv(float ta, float ba, int top, float *u0, float *v0, float *u1, float *v1) {
   *u0 = 0; *v0 = 0; *u1 = 1; *v1 = 1;
   if (ta > ba) { float k = ba / ta; *u0 = (1 - k) / 2; *u1 = *u0 + k; }  /* texture wider than the box: crop the sides */

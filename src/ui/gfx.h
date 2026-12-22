@@ -42,6 +42,7 @@ void gfx_rrect_v(float x, float y, float w, float h, float radius, uint32_t top,
 void gfx_rrect_h(float x, float y, float w, float h, float radius, uint32_t left, uint32_t right);
 void gfx_ring(float x, float y, float w, float h, float radius, float thickness, uint32_t color);  /* outline, drawn inside */
 void gfx_ring_out(float x, float y, float w, float h, float radius, float thickness, uint32_t color); /* outline outside the rect */
+void gfx_focus_ring(float x, float y, float w, float h, float radius, uint32_t accent); /* GPU-friendly 10-foot focus ring: soft glow + accent border + white inner edge */
 void gfx_hole(float x, float y, float w, float h, float r, float a); /* erase to see-through (the video plane shows), a = how much */
 void gfx_shadow(float x, float y, float w, float h, float radius, float blur, uint32_t color);
 void gfx_mirror_span(float *x0, float *x1); /* a screen span where a mirrored page really puts it */

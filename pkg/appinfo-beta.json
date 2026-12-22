@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.17-beta.20",
-  "versionCode": 157,
-  "releaseNotes": "Added native press-and-hold OK (550ms) across Home rows: hold OK on Recent & Favourites to Favourite/Unfavourite or Remove recent channels, and hold OK on Continue Watching to jump straight to Details/Restart/Remove. Also added a Remove button on Recent Live TV cards.",
+  "version": "3.2.18-beta.21",
+  "versionCode": 159,
+  "releaseNotes": "Beta 21 Major Overhaul: Rich obsidian/slate theme with unmistakable electric-cyan (#00E5FF) + white-inner-edge D-pad focus rings and 1.06x scale-up; collapsible left-rail navigation sidebar; full-bleed cinematic Hero Banners on Home and Detail; strict viewport culling and image decode sizing; 4K playback memory leak fixes (Handler callbacks, OnLayoutChangeListener, surface/listener teardown, img.c OOM/LRU bounds); minimalist transparent OSD and polished Settings.",
   "title": "OpenTV Beta"
 }

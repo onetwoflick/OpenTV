@@ -54,7 +54,14 @@ public final class VideoPlane {
     private static FrameLayout box;      /* clips the picture to its window (a crop shows part of a larger picture) */
     private static SurfaceView view;
     private static SubtitleView subs;
+    private static android.view.View.OnLayoutChangeListener layoutListener;
+    private static androidx.media3.exoplayer.analytics.AnalyticsListener analyticsListener;
+    private static Player.Listener playerListener;
     private static final Handler ui = new Handler(Looper.getMainLooper());
+    private static final Runnable tickRunnable = VideoPlane::tick;
+    private static Runnable volFadeRunnable;
+    private static Runnable modeMatchRunnable;
+    private static Runnable modeRestoreRunnable;
     /* for the native side: 0 idle, 1 loading, 2 playing, 3 paused, 4 buffering, 5 ended, 6 error (VidState) */
     private static volatile long state, pos, dur, buf, vw, vh, firstFrame, hasMedia, seeking, fpsm, unsup, changed;
     private static volatile float par = 1.0f;
@@ -112,9 +119,80 @@ public final class VideoPlane {
         if (subs.getVisibility() != v) subs.setVisibility(v);
         if (v == android.view.View.VISIBLE) { subs.bringToFront(); applySubClip(); } }
 
+    private static void detachViews() {
+        ViewGroup root = MainActivity.layout();
+        if (root != null) {
+            if (layoutListener != null) { root.removeOnLayoutChangeListener(layoutListener); }
+            if (box != null) root.removeView(box);
+            if (subs != null) root.removeView(subs);
+        }
+        layoutListener = null;
+        box = null;
+        view = null;
+        subs = null;
+    }
+
+    private static void cancelUiCallbacks() {
+        ui.removeCallbacks(tickRunnable);
+        if (volFadeRunnable != null) { ui.removeCallbacks(volFadeRunnable); volFadeRunnable = null; }
+        if (modeMatchRunnable != null) { ui.removeCallbacks(modeMatchRunnable); modeMatchRunnable = null; }
+        if (modeRestoreRunnable != null) { ui.removeCallbacks(modeRestoreRunnable); modeRestoreRunnable = null; }
+    }
+
+    private static void destroyPlayer(boolean clearSessionState) {
+        cancelUiCallbacks();
+        if (player != null) {
+            try {
+                if (analyticsListener != null) player.removeAnalyticsListener(analyticsListener);
+                if (playerListener != null) player.removeListener(playerListener);
+                if (view != null) player.clearVideoSurfaceView(view);
+                player.stop();
+                player.clearMediaItems();
+                player.release();
+            } catch (Throwable ignored) { }
+            player = null;
+        }
+        analyticsListener = null;
+        playerListener = null;
+        selector = null;
+        audioGroups.clear();
+        textGroups.clear();
+        audioIdx.clear();
+        textIdx.clear();
+        detachViews();
+        bufFrom = 0;
+        if (clearSessionState) {
+            lastUrl = null;
+            keptParams = null;
+            freed = false;
+            freedPos = 0;
+            loadAt = 0;
+            hasMedia = 0;
+            firstFrame = 0;
+            seeking = 0;
+            state = 0;
+            pos = 0;
+            dur = 0;
+            buf = 0;
+            vw = 0;
+            vh = 0;
+            fpsm = 0;
+            unsup = 0;
+            error = "";
+            hdr = "";
+            audioLines = "";
+            textLines = "";
+            audioCur = -1;
+            osdOpen = false;
+            changed = 1;
+            ChunkedVodDataSource.clearRedirectCache();
+        }
+    }
+
     private static void ensure() {
         MainActivity a = MainActivity.self; if (a == null || player != null) return;
         ViewGroup root = MainActivity.layout(); if (root == null) return;
+        detachViews();
         box = new FrameLayout(a); box.setClipChildren(true);
         view = new SurfaceView(a);
         box.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
@@ -125,7 +203,8 @@ public final class VideoPlane {
         subs.setVisibility(android.view.View.INVISIBLE);   /* (shown only while it has lines: see cues()) */
         root.addView(subs, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         subs.bringToFront();
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { applyPlace(); applySubClip(); });
+        layoutListener = (v, l, t, r, b, ol, ot, or, ob) -> { applyPlace(); applySubClip(); };
+        root.addOnLayoutChangeListener(layoutListener);
 
         selector = new DefaultTrackSelector(a);
         if (keptParams != null) { selector.setParameters(keptParams); keptParams = null; } /* (the film's own track choices, kept over a release in the background) */
@@ -178,24 +257,26 @@ public final class VideoPlane {
         if (rate != 1f) { applied = rate; player.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(rate)); } /* (the speed kept over a new player: one let go on a small box in the background, or rebuilt for DTS) */
         /* what the logs need to tell a stutter's cause: the decoder (a box's own, or software), frames dropped (the decoder or
            the box too slow), and each wait for data once the picture runs (the source too slow) */
-        player.addAnalyticsListener(new androidx.media3.exoplayer.analytics.AnalyticsListener() {
+        analyticsListener = new androidx.media3.exoplayer.analytics.AnalyticsListener() {
             /* the player's own timeline, as webOS's "[video] ev" lines read (SHARE 40): buffering's start and end, the end */
             @Override public void onPlaybackStateChanged(EventTime t, int st) {
                 long now = android.os.SystemClock.elapsedRealtime();
-                if (st == Player.STATE_BUFFERING) { if (bufFrom == 0) { bufFrom = now; MainActivity.log("[video] ev buffering at " + (t.currentPlaybackPositionMs / 100) / 10.0 + " s (" + player.getTotalBufferedDuration() + " ms ahead)"); } }
+                ExoPlayer p = player;
+                if (st == Player.STATE_BUFFERING) { if (bufFrom == 0) { bufFrom = now; MainActivity.log("[video] ev buffering at " + (t.currentPlaybackPositionMs / 100) / 10.0 + " s (" + (p != null ? p.getTotalBufferedDuration() : 0) + " ms ahead)"); } }
                 else if (bufFrom != 0) { MainActivity.log("[video] ev buffering done after " + (now - bufFrom) + " ms"); bufFrom = 0; }
                 if (st == Player.STATE_ENDED) MainActivity.log("[video] ev ended");
-                if (st == androidx.media3.common.Player.STATE_BUFFERING && firstFrame == 1) MainActivity.log("[video] waiting for data at " + (t.currentPlaybackPositionMs / 100) / 10.0 + " s (" + (player != null ? player.getTotalBufferedDuration() : 0) + " ms buffered)");
+                if (st == androidx.media3.common.Player.STATE_BUFFERING && firstFrame == 1) MainActivity.log("[video] waiting for data at " + (t.currentPlaybackPositionMs / 100) / 10.0 + " s (" + (p != null ? p.getTotalBufferedDuration() : 0) + " ms buffered)");
             }
             @Override public void onVideoDecoderInitialized(EventTime t, String name, long initializedMs, long initMs) { MainActivity.log("[video] decoder " + name + " (ready in " + initMs + " ms)"); }
             @Override public void onDroppedVideoFrames(EventTime t, int dropped, long elapsedMs) { droppedFilm += dropped; MainActivity.log("[video] " + dropped + " frames dropped in " + elapsedMs + " ms (" + droppedFilm + " this film)"); }
-        });
+        };
+        player.addAnalyticsListener(analyticsListener);
         player.setVideoSurfaceView(view);
         /* a film takes the sound (another app's sound pauses it, a call or the assistant ducks it); headphones or a
            receiver going away pauses it */
         player.setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true);
         player.setHandleAudioBecomingNoisy(true);
-        player.addListener(new Player.Listener() {
+        playerListener = new Player.Listener() {
             @Override public void onPlaybackStateChanged(int s) { readState(); }
             /* the speed the player really runs at: a speed asked for and not taken (sound passed through to the TV or a
                receiver, which cannot be sped up) is refused, and the app goes back to 1x */
@@ -211,15 +292,17 @@ public final class VideoPlane {
             @Override public void onTracksChanged(Tracks t) { readTracks(t); }
             @Override public void onCues(CueGroup g) { cues(g.cues); }
             @Override public void onPositionDiscontinuity(Player.PositionInfo o, Player.PositionInfo n, int reason) { if (reason == Player.DISCONTINUITY_REASON_SEEK) seeking = 1; }
-        });
-        ui.post(VideoPlane::tick);
+        };
+        player.addListener(playerListener);
+        ui.removeCallbacks(tickRunnable);
+        ui.post(tickRunnable);
     }
     /* the position and the buffer, read on the main thread (the player's thread) ten times a second */
     private static void tick() {
-        ExoPlayer p = player; if (p == null) return;
+        ExoPlayer p = player; if (p == null || hasMedia == 0) return;
         pos = p.getCurrentPosition(); long d = p.getDuration(); dur = d == C.TIME_UNSET ? 0 : d; buf = p.getBufferedPosition();
         if (seeking == 1 && p.getPlaybackState() == Player.STATE_READY) seeking = 0;
-        readState(); ui.postDelayed(VideoPlane::tick, 100);
+        readState(); ui.postDelayed(tickRunnable, 100);
     }
     private static void readState() {
         ExoPlayer p = player; if (p == null) return;
@@ -311,11 +394,7 @@ public final class VideoPlane {
         MainActivity.keepScreen(true);
         run(() -> {
             if (player != null && builtLive != isLive) {
-                player.release();
-                player = null;
-                ViewGroup root = MainActivity.layout();
-                if (root != null) { if (box != null) root.removeView(box); if (subs != null) root.removeView(subs); }
-                box = null; view = null; subs = null;
+                destroyPlayer(false);
             }
             ensure(); if (player == null) { state = 6; error = "no player"; return; }
             /* no subtitle of the file's own until the app picks one (a track flagged "default" was shown by itself) */
@@ -332,11 +411,20 @@ public final class VideoPlane {
             if (startMs > 0) player.setMediaItem(b.build(), startMs); else player.setMediaItem(b.build());
             player.setPlayWhenReady(true); player.prepare();
             cues(java.util.Collections.emptyList());
+            ui.removeCallbacks(tickRunnable);
+            ui.post(tickRunnable);
         });
     }
     public static void unload() {
         state = 0; hasMedia = 0; firstFrame = 0; changed = 1; MainActivity.keepScreen(false); restoreMode();
-        run(() -> { if (player != null) { player.stop(); player.clearMediaItems(); } cues(java.util.Collections.emptyList()); });
+        run(() -> {
+            ui.removeCallbacks(tickRunnable);
+            if (volFadeRunnable != null) { ui.removeCallbacks(volFadeRunnable); volFadeRunnable = null; }
+            audioGroups.clear(); textGroups.clear(); audioIdx.clear(); textIdx.clear();
+            audioLines = ""; textLines = ""; audioCur = -1;
+            if (player != null) { player.stop(); player.clearMediaItems(); }
+            cues(java.util.Collections.emptyList());
+        });
     }
     public static void play() { wantPlay = true; run(() -> { if (player != null) { if (player.getPlaybackState() == Player.STATE_ENDED) player.seekTo(0); player.play(); } }); }
     public static void pause() { wantPlay = false; run(() -> { if (player != null) player.pause(); }); }
@@ -344,11 +432,20 @@ public final class VideoPlane {
     /* the volume, reached over easeMs (the trailer's sound fading in and out) */
     public static void volume(final int pct, final int easeMs) {
         volTarget = Math.max(0, Math.min(100, pct));
-        run(() -> { if (player == null) return; final float from = player.getVolume(), to = volTarget / 100f; final long t0 = android.os.SystemClock.uptimeMillis();
+        run(() -> {
+            if (volFadeRunnable != null) { ui.removeCallbacks(volFadeRunnable); volFadeRunnable = null; }
+            if (player == null) return;
+            final float from = player.getVolume(), to = volTarget / 100f;
+            final long t0 = android.os.SystemClock.uptimeMillis();
             if (easeMs <= 0) { player.setVolume(to); return; }
-            Runnable step = new Runnable() { public void run() { if (player == null) return; float k = Math.min(1f, (android.os.SystemClock.uptimeMillis() - t0) / (float) easeMs);
-                player.setVolume(from + (to - from) * k); if (k < 1f) ui.postDelayed(this, 16); } };
-            ui.post(step); });
+            volFadeRunnable = new Runnable() { public void run() {
+                if (player == null) { volFadeRunnable = null; return; }
+                float k = Math.min(1f, (android.os.SystemClock.uptimeMillis() - t0) / (float) easeMs);
+                player.setVolume(from + (to - from) * k);
+                if (k < 1f) ui.postDelayed(this, 16); else volFadeRunnable = null;
+            } };
+            ui.post(volFadeRunnable);
+        });
     }
     public static String tracks(int type) { return type == 1 ? audioLines : textLines; }
     public static int current(int type) { return type == 1 ? audioCur : -1; }
@@ -421,8 +518,10 @@ public final class VideoPlane {
     private static int savedMode = -1;
     private static void matchMode(final float fps, final int height) {
         if (android.os.Build.VERSION.SDK_INT < 23 || !film) return; /* (the home screen's trailer never changes the TV's mode) */
-        ui.post(() -> {
-            MainActivity a = MainActivity.self; if (a == null) return;
+        if (modeMatchRunnable != null) { ui.removeCallbacks(modeMatchRunnable); modeMatchRunnable = null; }
+        modeMatchRunnable = () -> {
+            modeMatchRunnable = null;
+            MainActivity a = MainActivity.self; if (a == null || a.isFinishing() || a.isDestroyed()) return;
             android.view.Display d = a.getWindowManager().getDefaultDisplay(); android.view.Display.Mode cur = d.getMode(), best = null;
             int curH = Math.min(cur.getPhysicalWidth(), cur.getPhysicalHeight()), want = Math.max(curH, height > 1080 ? 2160 : 0);
             boolean known = fps > 1, up = want > curH, locked = false; float curHz = cur.getRefreshRate();
@@ -456,13 +555,20 @@ public final class VideoPlane {
             if (savedMode < 0) savedMode = cur.getModeId();
             android.view.WindowManager.LayoutParams lp = a.getWindow().getAttributes(); lp.preferredDisplayModeId = best.getModeId(); a.getWindow().setAttributes(lp);
             MainActivity.log("[video] screen mode " + best.getPhysicalWidth() + "x" + best.getPhysicalHeight() + " @ " + best.getRefreshRate() + " Hz for a " + height + "p film at " + (known ? fps + " fps" : "an unknown frame rate") + " (was " + curH + "p @ " + curHz + " Hz)");
-        });
+        };
+        ui.post(modeMatchRunnable);
     }
     private static boolean inRates(float[] rates, float hz) { for (float r : rates) if (Math.abs(r - hz) < 0.01f) return true; return false; }
     private static boolean fits(float hz, float fps) { float k = hz / fps; return Math.abs(k - Math.round(k)) < 0.01f && Math.round(k) >= 1; }
     private static void restoreMode() {
         if (savedMode < 0) return; final int id = savedMode; savedMode = -1;
-        ui.post(() -> { MainActivity a = MainActivity.self; if (a == null) return; android.view.WindowManager.LayoutParams lp = a.getWindow().getAttributes(); lp.preferredDisplayModeId = id; a.getWindow().setAttributes(lp); });
+        if (modeRestoreRunnable != null) { ui.removeCallbacks(modeRestoreRunnable); modeRestoreRunnable = null; }
+        modeRestoreRunnable = () -> {
+            modeRestoreRunnable = null;
+            MainActivity a = MainActivity.self; if (a == null || a.isFinishing() || a.isDestroyed()) return;
+            android.view.WindowManager.LayoutParams lp = a.getWindow().getAttributes(); lp.preferredDisplayModeId = id; a.getWindow().setAttributes(lp);
+        };
+        ui.post(modeRestoreRunnable);
     }
 
     /* the activity leaves (Home, another app): the film pauses where it is */
@@ -476,18 +582,17 @@ public final class VideoPlane {
         if (player == null || hasMedia != 1 || lastUrl == null || !smallBox()) return;
         freedPos = Math.max(0, player.getCurrentPosition()); keptParams = selector != null ? selector.getParameters() : null; freed = true;
         MainActivity.log("[video] the app is not seen: the player let go (a small box), the film kept at " + freedPos / 1000 + " s");
-        player.release(); player = null;
-        ViewGroup root = MainActivity.layout(); if (root != null) { if (box != null) root.removeView(box); if (subs != null) root.removeView(subs); } box = null; view = null; subs = null; }); }
+        destroyPlayer(false); }); }
     static void onStart() { run(() -> {
         if (!freed || lastUrl == null) return; freed = false; final String u = lastUrl; final long at = freedPos; final boolean lv = live;
         MainActivity.log("[video] the app is seen again: the film loaded back at " + at / 1000 + " s, paused");
         ensure(); if (player == null) return;
         MediaItem.Builder b = new MediaItem.Builder().setUri(Uri.parse(u)); if (lv) b.setLiveConfiguration(new MediaItem.LiveConfiguration.Builder().build());
         player.setVolume(volTarget / 100f); if (at > 0 && !lv) player.setMediaItem(b.build(), at); else player.setMediaItem(b.build());
-        wantPlay = false; player.setPlayWhenReady(false); player.prepare(); cues(java.util.Collections.emptyList()); }); }
+        wantPlay = false; player.setPlayWhenReady(false); player.prepare(); cues(java.util.Collections.emptyList());
+        ui.removeCallbacks(tickRunnable); ui.post(tickRunnable); }); }
     static void onPause() { run(() -> { if (player != null && player.isPlaying()) { player.pause(); } }); }
-    static void release() { run(() -> { if (player != null) { player.release(); player = null; }
-        ViewGroup root = MainActivity.layout(); if (root != null) { if (box != null) root.removeView(box); if (subs != null) root.removeView(subs); } box = null; view = null; subs = null; }); }
+    static void release() { run(() -> { destroyPlayer(true); MainActivity.keepScreen(false); }); }
 
     /* Reads progressive VOD streams in 4 MB HTTP Range chunks so IPTV proxies/CDNs never throttle or stall
        a single long-lived open socket after 30-45 minutes. Transparently falls back to single stream if Range unsupported. */
@@ -524,6 +629,9 @@ public final class VideoPlane {
         private static void dropRedirect(Uri orig) {
             if (orig == null) return;
             synchronized (REDIRECT_CACHE) { REDIRECT_CACHE.remove(orig.toString()); }
+        }
+        static void clearRedirectCache() {
+            synchronized (REDIRECT_CACHE) { REDIRECT_CACHE.clear(); }
         }
         private final HttpDataSource upstream;
         private DataSpec origSpec;
@@ -699,6 +807,7 @@ public final class VideoPlane {
 
         @Override public void close() {
             origSpec = null;
+            resolvedUri = null;
             closeUpstream();
             if (started) {
                 started = false;

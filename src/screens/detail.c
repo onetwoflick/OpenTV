@@ -16,6 +16,29 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define FOCUS_CYAN RGB(0, 229, 255)
+#define CANVAS_BG  RGB(11, 14, 22)
+#define EP_ROW_H   104.0f
+#define EP_CARD_H  90.0f
+#define EP_VIEW_Y  508.0f
+#define EP_VIEW_H  536.0f
+
+static void draw_focus_frame(float x, float y, float w, float h, float r) {
+  gfx_ring_out(x - 3.0f, y - 3.0f, w + 6.0f, h + 6.0f, r + 3.0f, 5.0f, RGBA(0, 229, 255, 72));
+  gfx_ring_out(x, y, w, h, r, 3.5f, FOCUS_CYAN);
+  gfx_ring(x, y, w, h, r, 1.5f, RGBA(255, 255, 255, 235));
+}
+
+static void draw_placeholder_label(const char *title, float x, float y, float w, float h, float r) {
+  gfx_rrect(x, y, w, h, r, RGB(18, 23, 36));
+  char mono[4] = "?";
+  if (title && *title) {
+    mono[0] = title[0];
+    mono[1] = 0;
+  }
+  text_draw(mono, x + w * 0.5f, y + h * 0.5f - 28.0f, 56, 800, RGBA(100, 116, 139, 110), 0, 0, ALIGN_CENTER);
+}
+
 static OtvItem curItem;
 static TmdbMovieDetails tmdbDet;
 static int hasTmdb = 0;
@@ -77,8 +100,8 @@ static void on_series_loaded(int ok, const char *err, OtvSeriesInfo *info, void 
       if (found) break;
     }
     {
-      float y = epIdx * 94.0f, viewH = 450.0f;
-      if (y - epTargetScrollY > viewH - 94.0f) epTargetScrollY = y - (viewH - 94.0f);
+      float y = epIdx * EP_ROW_H, viewH = EP_VIEW_H;
+      if (y - epTargetScrollY > viewH - EP_ROW_H) epTargetScrollY = y - (viewH - EP_ROW_H);
       if (epTargetScrollY < 0.0f) epTargetScrollY = 0.0f;
       epScrollY = epTargetScrollY;
     }
@@ -138,9 +161,9 @@ static void detail_enter(const void *params) {
 }
 
 static void ensure_ep_visible(void) {
-  float y = epIdx * 94.0f;
-  float viewH = 450.0f;
-  if (y - epTargetScrollY > viewH - 94.0f) epTargetScrollY = y - (viewH - 94.0f);
+  float y = epIdx * EP_ROW_H;
+  float viewH = EP_VIEW_H;
+  if (y - epTargetScrollY > viewH - EP_ROW_H) epTargetScrollY = y - (viewH - EP_ROW_H);
   if (y - epTargetScrollY < 0.0f) epTargetScrollY = y;
   if (epTargetScrollY < 0.0f) epTargetScrollY = 0.0f;
 }
@@ -157,7 +180,11 @@ static int detail_key(int k) {
 
     if (focusRow == 0) {
       if (k == K_UP) { topnav_focus((int)activeModeTab); return 1; }
-      if (k == K_LEFT && seasonIdx > 0) { seasonIdx--; epIdx = 0; epCol = 0; epTargetScrollY = 0; sound_focus(); return 1; }
+      if (k == K_LEFT) {
+        if (seasonIdx > 0) { seasonIdx--; epIdx = 0; epCol = 0; epTargetScrollY = 0; sound_focus(); }
+        else { topnav_focus((int)activeModeTab); }
+        return 1;
+      }
       if (k == K_RIGHT && seasonIdx + 1 < ns) { seasonIdx++; epIdx = 0; epCol = 0; epTargetScrollY = 0; sound_focus(); return 1; }
       if (k == K_DOWN && ne > 0) { focusRow = 1; epIdx = 0; epCol = 0; epTargetScrollY = 0; sound_focus(); return 1; }
       if (k == K_OK && ne > 0) { focusRow = 1; sound_focus(); return 1; }
@@ -169,7 +196,11 @@ static int detail_key(int k) {
         return 1;
       }
       if (k == K_RIGHT && epCol == 0) { epCol = 1; sound_focus(); return 1; }
-      if (k == K_LEFT && epCol == 1) { epCol = 0; sound_focus(); return 1; }
+      if (k == K_LEFT) {
+        if (epCol == 1) { epCol = 0; sound_focus(); }
+        else { topnav_focus((int)activeModeTab); }
+        return 1;
+      }
       if (k == K_DOWN && epIdx + 1 < ne) {
         epIdx++;
         ensure_ep_visible();
@@ -205,7 +236,11 @@ static int detail_key(int k) {
     const OtvCwItem *cw = cw_find(curItem.streamUrl);
     int nBtns = (cw && cw->posSec > 10.0) ? 3 : 2;
     if (k == K_UP) { topnav_focus((int)activeModeTab); return 1; }
-    if (k == K_LEFT && btnIdx > 0) { btnIdx--; sound_focus(); return 1; }
+    if (k == K_LEFT) {
+      if (btnIdx > 0) { btnIdx--; sound_focus(); }
+      else { topnav_focus((int)activeModeTab); }
+      return 1;
+    }
     if (k == K_RIGHT && btnIdx + 1 < nBtns) { btnIdx++; sound_focus(); return 1; }
     if (k == K_DOWN && hasTmdb && tmdbDet.ncast > 0) { focusRow = 1; castIdx = 0; sound_focus(); return 1; }
     if (k == K_OK) {
@@ -230,7 +265,11 @@ static int detail_key(int k) {
     return 1;
   } else {
     if (k == K_UP) { focusRow = 0; sound_focus(); return 1; }
-    if (k == K_LEFT && castIdx > 0) { castIdx--; sound_focus(); return 1; }
+    if (k == K_LEFT) {
+      if (castIdx > 0) { castIdx--; sound_focus(); }
+      else { topnav_focus((int)activeModeTab); }
+      return 1;
+    }
     if (k == K_RIGHT && hasTmdb && castIdx + 1 < tmdbDet.ncast && castIdx < 7) { castIdx++; sound_focus(); return 1; }
     if (k == K_OK && hasTmdb && castIdx < tmdbDet.ncast) {
       app_go(SCR_SEARCH, tmdbDet.cast[castIdx].name, 0);
@@ -246,7 +285,8 @@ static void detail_tick(float dt) {
 }
 
 static void detail_draw(void) {
-  /* Backdrop */
+  /* Full-bleed Hero Backdrop with smooth obsidian/slate left + bottom gradients */
+  gfx_rect(0, 0, SB_W, SB_H, CANVAS_BG);
   const char *bdUrl = (hasTmdb && tmdbDet.backdropUrl[0]) ? tmdbDet.backdropUrl
                     : (hasSerInfo && serInfo.backdrop[0]) ? serInfo.backdrop
                     : NULL;
@@ -254,110 +294,155 @@ static void detail_draw(void) {
     float asp = 0.0f;
     GLuint btex = img_get(bdUrl, 1280, 720, &asp);
     if (btex) {
-      gfx_opacity_push(0.35f);
+      gfx_opacity_push(0.55f);
       gfx_image(btex, 0, 0, SB_W, SB_H, 0, 0xffffffffu, 0, 0, 1, 1);
       gfx_opacity_pop();
     }
   }
-  gfx_rrect_v(0, 0, SB_W, SB_H, 0.0f, RGBA(10, 13, 22, 160), RGB(12, 11, 17));
+  gfx_rrect_h(0, 0, SB_W * 0.68f, SB_H, 0.0f, RGBA(11, 14, 22, 248), RGBA(11, 14, 22, 28));
+  gfx_rrect_h(SB_W * 0.68f, 0, SB_W * 0.32f, SB_H, 0.0f, RGBA(11, 14, 22, 28), RGBA(11, 14, 22, 165));
+  gfx_rrect_v(0, SB_H * 0.24f, SB_W, SB_H * 0.76f, 0.0f, RGBA(11, 14, 22, 12), CANVAS_BG);
+  gfx_rrect_v(0, 0, SB_W, 180.0f, 0.0f, RGBA(11, 14, 22, 170), RGBA(11, 14, 22, 0));
 
-  /* Left Poster (contain-fit, never cropped) */
-  float px = 84.0f, py = 148.0f, pw = 340.0f, ph = 500.0f;
-  gfx_rrect(px, py, pw, ph, 20.0f, RGB(20, 25, 38));
+  /* Left Poster (clean 2:3 aspect ratio, clears slim left rail) */
+  float px = 112.0f, py = 80.0f, pw = 340.0f, ph = 510.0f;
   const char *pUrl = (hasTmdb && tmdbDet.posterUrl[0]) ? tmdbDet.posterUrl : curItem.logo;
+  int drewPoster = 0;
+  gfx_rrect(px, py, pw, ph, 18.0f, RGB(18, 23, 36));
   if (pUrl && *pUrl) {
     float asp = 0.0f;
-    GLuint ptex = img_get(pUrl, 340, 500, &asp);
+    GLuint ptex = img_get(pUrl, 340, 510, &asp);
     if (ptex) {
-      float dw = pw - 16.0f, dh = ph - 16.0f;
+      float dw = pw, dh = ph;
       if (asp > 0.01f) {
         if (dw / dh > asp) { dw = dh * asp; }
         else { dh = dw / asp; }
       }
-      gfx_image(ptex, px + (pw - dw) * 0.5f, py + (ph - dh) * 0.5f, dw, dh, 14.0f, 0xffffffffu, 0, 0, 1, 1);
+      gfx_image(ptex, px + (pw - dw) * 0.5f, py + (ph - dh) * 0.5f, dw, dh, 18.0f, 0xffffffffu, 0, 0, 1, 1);
+      drewPoster = 1;
     }
   }
-  gfx_ring(px, py, pw, ph, 20.0f, 1.5f, RGBA(255, 255, 255, 45));
+  if (!drewPoster) draw_placeholder_label(curItem.title, px, py, pw, ph, 18.0f);
+  gfx_ring(px, py, pw, ph, 18.0f, 1.5f, RGBA(255, 255, 255, 42));
 
   /* Right Info Column */
-  float ix = 470.0f;
-  float iw = SB_W - ix - 84.0f;
+  float ix = 496.0f;
+  float iw = SB_W - ix - 68.0f;
   const char *title = (hasTmdb && tmdbDet.title[0]) ? tmdbDet.title : curItem.title;
-  text_draw(title, ix, 150.0f, 46, 800, RGB(255, 255, 255), 0, iw, ALIGN_LEFT);
+  text_draw(title, ix, 80.0f, 48, 800, RGB(255, 255, 255), 0, iw, ALIGN_LEFT);
 
-  /* Separate, clearly labeled IMDb / TMDB score pills + clean metadata line */
+  /* Metadata Hierarchy: IMDb / TMDB rating badges + year + runtime */
   float mx = ix;
+  float my = 148.0f;
   if (hasTmdb && tmdbDet.imdbRating[0]) {
     char pill[32];
     snprintf(pill, sizeof pill, "IMDb %s", tmdbDet.imdbRating);
-    float pw = text_width(pill, 19, 800, 0) + 26.0f;
-    gfx_rrect(mx, 208.0f, pw, 36.0f, 10.0f, RGBA(245, 197, 24, 48));
-    gfx_ring(mx, 208.0f, pw, 36.0f, 10.0f, 1.5f, RGB(245, 197, 24));
-    text_draw(pill, mx + pw * 0.5f, 215.0f, 19, 800, RGB(245, 197, 24), 0, 0, ALIGN_CENTER);
-    mx += pw + 12.0f;
+    float bpw = text_width(pill, 18, 800, 0) + 26.0f;
+    gfx_rrect(mx, my, bpw, 36.0f, 10.0f, RGBA(245, 197, 24, 46));
+    gfx_ring(mx, my, bpw, 36.0f, 10.0f, 1.5f, RGB(245, 197, 24));
+    text_draw(pill, mx + bpw * 0.5f, my + 8.0f, 18, 800, RGB(245, 197, 24), 0, 0, ALIGN_CENTER);
+    mx += bpw + 12.0f;
   }
   if (hasTmdb && tmdbDet.tmdbRating[0]) {
     char pill[32];
     snprintf(pill, sizeof pill, "TMDB %s", tmdbDet.tmdbRating);
-    float pw = text_width(pill, 19, 800, 0) + 26.0f;
-    gfx_rrect(mx, 208.0f, pw, 36.0f, 10.0f, RGBA(56, 189, 248, 42));
-    gfx_ring(mx, 208.0f, pw, 36.0f, 10.0f, 1.5f, ACC);
-    text_draw(pill, mx + pw * 0.5f, 215.0f, 19, 800, ACC, 0, 0, ALIGN_CENTER);
-    mx += pw + 12.0f;
+    float bpw = text_width(pill, 18, 800, 0) + 26.0f;
+    gfx_rrect(mx, my, bpw, 36.0f, 10.0f, RGBA(0, 229, 255, 36));
+    gfx_ring(mx, my, bpw, 36.0f, 10.0f, 1.5f, FOCUS_CYAN);
+    text_draw(pill, mx + bpw * 0.5f, my + 8.0f, 18, 800, FOCUS_CYAN, 0, 0, ALIGN_CENTER);
+    mx += bpw + 12.0f;
+  }
+  {
+    int yrVal = (hasTmdb && tmdbDet.year > 0) ? tmdbDet.year : atoi(curItem.releaseDate);
+    if (yrVal > 1800) {
+      char ybuf[16];
+      snprintf(ybuf, sizeof ybuf, "%d", yrVal);
+      float yw = text_width(ybuf, 18, 700, 0) + 24.0f;
+      gfx_rrect(mx, my, yw, 36.0f, 10.0f, RGBA(255, 255, 255, 22));
+      gfx_ring(mx, my, yw, 36.0f, 10.0f, 1.0f, RGBA(255, 255, 255, 42));
+      text_draw(ybuf, mx + yw * 0.5f, my + 8.0f, 18, 700, RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
+      mx += yw + 12.0f;
+    }
+  }
+  if (hasTmdb && tmdbDet.runtime[0]) {
+    float rw = text_width(tmdbDet.runtime, 18, 700, 0) + 24.0f;
+    gfx_rrect(mx, my, rw, 36.0f, 10.0f, RGBA(255, 255, 255, 22));
+    gfx_ring(mx, my, rw, 36.0f, 10.0f, 1.0f, RGBA(255, 255, 255, 42));
+    text_draw(tmdbDet.runtime, mx + rw * 0.5f, my + 8.0f, 18, 700, RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
+    mx += rw + 12.0f;
   }
 
-  char meta[256] = "";
-  if (hasTmdb) {
-    if (tmdbDet.year > 0) snprintf(meta, sizeof meta, "%d", tmdbDet.year);
-    if (tmdbDet.runtime[0]) {
-      if (meta[0]) strncat(meta, "   |   ", sizeof meta - strlen(meta) - 1);
-      strncat(meta, tmdbDet.runtime, sizeof meta - strlen(meta) - 1);
+  /* Genre pills row */
+  {
+    const char *gsrc = (hasTmdb && tmdbDet.genres[0]) ? tmdbDet.genres : curItem.category;
+    if (gsrc && *gsrc) {
+      float gx = ix, gy = 198.0f;
+      char gbuf[256];
+      snprintf(gbuf, sizeof gbuf, "%s", gsrc);
+      char *tok = gbuf;
+      int gcnt = 0;
+      while (*tok && gcnt < 4) {
+        while (*tok == ' ' || *tok == ',' || *tok == '/' || *tok == '|') tok++;
+        if (!*tok) break;
+        char *end = tok;
+        while (*end && *end != ',' && *end != '/' && *end != '|') end++;
+        char saved = *end;
+        *end = 0;
+        size_t gl = strlen(tok);
+        while (gl > 0 && tok[gl - 1] == ' ') tok[--gl] = 0;
+        if (gl > 0) {
+          float gw = text_width(tok, 16, 600, 0) + 26.0f;
+          if (gx + gw <= ix + iw) {
+            gfx_rrect(gx, gy, gw, 32.0f, 16.0f, RGBA(30, 41, 59, 200));
+            gfx_ring(gx, gy, gw, 32.0f, 16.0f, 1.0f, RGBA(148, 163, 184, 70));
+            text_draw(tok, gx + gw * 0.5f, gy + 7.0f, 16, 600, RGB(203, 213, 225), 0, 0, ALIGN_CENTER);
+            gx += gw + 10.0f;
+            gcnt++;
+          }
+        }
+        if (!saved) break;
+        tok = end + 1;
+      }
     }
-    if (tmdbDet.genres[0]) {
-      if (meta[0]) strncat(meta, "   |   ", sizeof meta - strlen(meta) - 1);
-      strncat(meta, tmdbDet.genres, sizeof meta - strlen(meta) - 1);
-    }
-  } else {
-    snprintf(meta, sizeof meta, "%s%s%s", curItem.category,
-             curItem.releaseDate[0] ? "   |   " : "", curItem.releaseDate);
-  }
-  if (meta[0]) {
-    text_draw(meta, mx, 215.0f, 21, 600, RGBA(203, 213, 225, 235), 0, iw - (mx - ix), ALIGN_LEFT);
   }
 
   const char *plot = (hasTmdb && tmdbDet.overview[0]) ? tmdbDet.overview
                    : (hasSerInfo && serInfo.plot[0]) ? serInfo.plot
                    : curItem.plot;
   if (plot && *plot) {
-    text_draw_wrapped(plot, ix, 260.0f, iw, 4, 21, 400, RGBA(226, 232, 240, 230), 0, ALIGN_LEFT, 31.0f);
+    text_draw_wrapped(plot, ix, 250.0f, iw, 4, 21, 400, RGBA(226, 232, 240, 235), 0, ALIGN_LEFT, 31.0f);
   } else if (loadingTmdb || loadingSeries) {
-    text_draw("Loading details...", ix, 260.0f, 21, 500, RGBA(148, 163, 184, 200), 0, iw, ALIGN_LEFT);
+    text_draw("Loading details...", ix, 250.0f, 21, 500, RGBA(148, 163, 184, 205), 0, iw, ALIGN_LEFT);
   }
 
   if (curItem.isSeries) {
     /* Seasons Pills */
     if (hasSerInfo && serInfo.nseasons > 0) {
-      float sx = ix, sy = 420.0f;
+      float sx = ix, sy = 402.0f;
       for (int i = 0; i < serInfo.nseasons; i++) {
         char sl[32];
         snprintf(sl, sizeof sl, "Season %d", serInfo.seasons[i].seasonNum);
-        float tw = text_width(sl, 20, 600, 0);
-        float sw = tw + 36.0f;
-        if (sx + sw > SB_W - 84.0f) break;
+        float tw = text_width(sl, 20, 700, 0);
+        float sw = tw + 38.0f;
+        if (sx + sw > SB_W - 68.0f) break;
         int foc = (focusRow == 0 && !topNav.active && seasonIdx == i);
         int act = (seasonIdx == i);
         if (foc) {
-          gfx_rrect(sx, sy, sw, 46.0f, 23.0f, ACC);
-          text_draw(sl, sx + sw * 0.5f, sy + 12.0f, 20, 700, RGB(10, 14, 24), 0, 0, ALIGN_CENTER);
+          gfx_scale_push(1.06f, 1.06f, sx + sw * 0.5f, sy + 23.0f);
+          gfx_rrect(sx, sy, sw, 46.0f, 23.0f, FOCUS_CYAN);
+          draw_focus_frame(sx, sy, sw, 46.0f, 23.0f);
+          text_draw(sl, sx + sw * 0.5f, sy + 12.0f, 20, 800, RGB(8, 12, 20), 0, 0, ALIGN_CENTER);
+          gfx_scale_pop();
         } else if (act) {
-          gfx_rrect(sx, sy, sw, 46.0f, 23.0f, RGBA(56, 189, 248, 55));
-          gfx_ring(sx, sy, sw, 46.0f, 23.0f, 1.5f, ACC);
+          gfx_rrect(sx, sy, sw, 46.0f, 23.0f, RGBA(0, 229, 255, 44));
+          gfx_ring(sx, sy, sw, 46.0f, 23.0f, 1.8f, FOCUS_CYAN);
           text_draw(sl, sx + sw * 0.5f, sy + 12.0f, 20, 700, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
         } else {
-          gfx_rrect(sx, sy, sw, 46.0f, 23.0f, RGBA(255, 255, 255, 22));
-          text_draw(sl, sx + sw * 0.5f, sy + 12.0f, 20, 500, RGBA(203, 213, 225, 220), 0, 0, ALIGN_CENTER);
+          gfx_rrect(sx, sy, sw, 46.0f, 23.0f, RGBA(28, 36, 54, 210));
+          gfx_ring(sx, sy, sw, 46.0f, 23.0f, 1.0f, RGBA(148, 163, 184, 55));
+          text_draw(sl, sx + sw * 0.5f, sy + 12.0f, 20, 600, RGBA(226, 232, 240, 230), 0, 0, ALIGN_CENTER);
         }
-        sx += sw + 12.0f;
+        sx += sw + 14.0f;
       }
 
       /* Season watched summary + mini progress bar */
@@ -371,21 +456,25 @@ static void detail_draw(void) {
       {
         char sum[96];
         snprintf(sum, sizeof sum, "Season %d  ·  %d / %d watched", sn->seasonNum, watchedCnt, sn->count);
-        text_draw(sum, ix, 480.0f, 18, 700, RGBA(203, 213, 225, 230), 0, 0, ALIGN_LEFT);
-        float pbx = ix + 300.0f, pby = 487.0f, pbw = 180.0f;
-        gfx_rrect(pbx, pby, pbw, 6.0f, 3.0f, RGBA(255, 255, 255, 32));
+        text_draw(sum, ix, 468.0f, 18, 700, RGBA(226, 232, 240, 235), 0, 0, ALIGN_LEFT);
+        float pbx = ix + 300.0f, pby = 475.0f, pbw = 200.0f;
+        gfx_rrect(pbx, pby, pbw, 6.0f, 3.0f, RGBA(255, 255, 255, 34));
         if (sn->count > 0 && watchedCnt > 0) {
           float frac = (float)watchedCnt / (float)sn->count;
           gfx_rrect(pbx, pby, pbw * frac, 6.0f, 3.0f, RGB(52, 211, 153));
         }
-        text_draw("OK: Play   ·   Right: Toggle Watched", ix + iw, 480.0f, 16, 500, RGBA(148, 163, 184, 210), 0, 0, ALIGN_RIGHT);
+        text_draw("OK: Play   ·   Right: Toggle Watched", ix + iw, 468.0f, 16, 500, RGBA(148, 163, 184, 215), 0, 0, ALIGN_RIGHT);
       }
 
-      /* Episodes List */
-      float ey0 = 518.0f;
-      for (int i = 0; i < sn->count; i++) {
-        float ey = ey0 + i * 94.0f - epScrollY;
-        if (ey < ey0 - 46.0f || ey > SB_H - 36.0f) continue;
+      /* Episodes List (strictly culled to visible viewport) */
+      float ey0 = EP_VIEW_Y;
+      int firstEp = (int)(epScrollY / EP_ROW_H);
+      if (firstEp < 0) firstEp = 0;
+      int lastEp = (int)((epScrollY + EP_VIEW_H + EP_ROW_H) / EP_ROW_H);
+      if (lastEp >= sn->count) lastEp = sn->count - 1;
+      for (int i = firstEp; i <= lastEp; i++) {
+        float ey = ey0 + i * EP_ROW_H - epScrollY;
+        if (ey + EP_CARD_H < ey0 - 8.0f || ey > SB_H - 18.0f) continue;
         const OtvEpisode *ep = &sn->eps[i];
         int focRow = (focusRow == 1 && !topNav.active && epIdx == i);
         int foc = (focRow && epCol == 0);
@@ -395,74 +484,108 @@ static void detail_draw(void) {
         int isResume = (epCw && epCw->posSec > 10.0);
         int isNextUp = (!watched && !isResume && i == nextUpIdx);
 
-        uint32_t rowBg = foc ? ACC : (watched ? RGBA(20, 40, 36, 190) : RGBA(255, 255, 255, 18));
-        uint32_t rowBd = foc ? RGB(255, 255, 255) : (watched ? RGBA(52, 211, 153, 85) : (isResume ? RGBA(56, 189, 248, 95) : RGBA(255, 255, 255, 24)));
-        gfx_rrect(ix, ey, iw, 80.0f, 16.0f, rowBg);
-        gfx_ring(ix, ey, iw, 80.0f, 16.0f, foc ? 2.0f : 1.0f, rowBd);
+        float ex = ix + 10.0f, ew = iw - 20.0f;
+        if (foc) gfx_scale_push(1.02f, 1.04f, ex + ew * 0.5f, ey + EP_CARD_H * 0.5f);
+        uint32_t rowBg = foc ? FOCUS_CYAN : (watched ? RGBA(18, 38, 34, 215) : RGBA(24, 30, 44, 215));
+        gfx_rrect(ex, ey, ew, EP_CARD_H, 16.0f, rowBg);
+        if (foc) {
+          draw_focus_frame(ex, ey, ew, EP_CARD_H, 16.0f);
+        } else {
+          uint32_t rowBd = watched ? RGBA(52, 211, 153, 95)
+                         : isResume ? RGBA(0, 229, 255, 105)
+                         : isNextUp ? RGBA(245, 197, 24, 95)
+                         : RGBA(255, 255, 255, 28);
+          gfx_ring(ex, ey, ew, EP_CARD_H, 16.0f, 1.2f, rowBd);
+        }
 
-        /* Episode number pill */
+        /* Optional episode thumbnail or crisp episode number pill */
+        float textX = ex + 104.0f;
+        int hasThumb = 0;
+        if (ep->thumb[0]) {
+          float tasp = 0.0f;
+          GLuint ttex = img_get(ep->thumb, 128, 72, &tasp);
+          if (ttex) {
+            gfx_image(ttex, ex + 14.0f, ey + 9.0f, 128.0f, 72.0f, 10.0f, 0xffffffffu, 0, 0, 1, 1);
+            hasThumb = 1;
+          }
+        }
         char epCode[16];
         snprintf(epCode, sizeof epCode, "E%02d", ep->epNum);
-        uint32_t numBg = foc ? RGB(10, 14, 24) : (watched ? RGBA(52, 211, 153, 55) : RGBA(255, 255, 255, 24));
-        uint32_t numFg = foc ? ACC : (watched ? RGB(52, 211, 153) : RGB(226, 232, 240));
-        gfx_rrect(ix + 16.0f, ey + 18.0f, 68.0f, 44.0f, 12.0f, numBg);
-        text_draw(epCode, ix + 50.0f, ey + 28.0f, 20, 800, numFg, 0, 0, ALIGN_CENTER);
+        if (hasThumb) {
+          gfx_rrect(ex + 20.0f, ey + 52.0f, 52.0f, 24.0f, 6.0f, RGBA(10, 14, 24, 225));
+          text_draw(epCode, ex + 46.0f, ey + 56.0f, 14, 800, FOCUS_CYAN, 0, 0, ALIGN_CENTER);
+          textX = ex + 158.0f;
+        } else {
+          uint32_t numBg = foc ? RGB(8, 12, 20) : (watched ? RGBA(52, 211, 153, 55) : RGBA(255, 255, 255, 24));
+          uint32_t numFg = foc ? FOCUS_CYAN : (watched ? RGB(52, 211, 153) : RGB(226, 232, 240));
+          gfx_rrect(ex + 16.0f, ey + 21.0f, 72.0f, 48.0f, 12.0f, numBg);
+          text_draw(epCode, ex + 52.0f, ey + 33.0f, 20, 800, numFg, 0, 0, ALIGN_CENTER);
+        }
 
         /* Title & optional duration subtitle */
         int hasDur = (ep->duration[0] && strcmp(ep->duration, "0") != 0 && strcmp(ep->duration, "00:00:00") != 0);
-        float titleY = hasDur ? (ey + 16.0f) : (ey + 27.0f);
-        uint32_t titleFg = foc ? RGB(10, 14, 24) : (watched ? RGBA(203, 213, 225, 215) : RGB(248, 250, 252));
-        text_draw(ep->title, ix + 102.0f, titleY, 22, 700, titleFg, 0, iw - 290.0f, ALIGN_LEFT);
+        float titleMaxW = ew - (textX - ex) - 210.0f;
+        float titleY = hasDur ? (ey + 18.0f) : (ey + 31.0f);
+        uint32_t titleFg = foc ? RGB(8, 12, 20) : (watched ? RGBA(203, 213, 225, 220) : RGB(248, 250, 252));
+        text_draw(ep->title, textX, titleY, 22, 700, titleFg, 0, titleMaxW, ALIGN_LEFT);
         if (hasDur) {
-          text_draw(ep->duration, ix + 102.0f, ey + 46.0f, 16, 500,
-                    foc ? RGBA(15, 23, 42, 210) : RGBA(148, 163, 184, 220), 0, iw - 290.0f, ALIGN_LEFT);
+          text_draw(ep->duration, textX, ey + 50.0f, 16, 500,
+                    foc ? RGBA(15, 23, 42, 215) : RGBA(148, 163, 184, 225), 0, titleMaxW, ALIGN_LEFT);
         }
 
-        /* Status pill on right: WATCHED / RESUME / NEXT UP */
+        /* Status pill on right: WATCHED / RESUME / NEXT UP / MARK WATCHED */
         const char *stTxt = NULL;
         char resTxt[32];
         uint32_t stBg = 0, stFg = 0;
         if (watched) {
           stTxt = "\xe2\x9c\x93 WATCHED";
-          stBg = foc ? RGB(10, 14, 24) : RGBA(16, 185, 129, 52);
+          stBg = foc ? RGB(8, 12, 20) : RGBA(16, 185, 129, 52);
           stFg = RGB(52, 211, 153);
         } else if (isResume) {
           int rm = (int)(epCw->posSec / 60.0);
           snprintf(resTxt, sizeof resTxt, "RESUME · %dm", rm > 0 ? rm : 1);
           stTxt = resTxt;
-          stBg = foc ? RGB(10, 14, 24) : RGBA(56, 189, 248, 48);
-          stFg = ACC;
+          stBg = foc ? RGB(8, 12, 20) : RGBA(0, 229, 255, 42);
+          stFg = FOCUS_CYAN;
         } else if (isNextUp) {
           stTxt = "NEXT UP";
-          stBg = foc ? RGB(10, 14, 24) : RGBA(245, 197, 24, 42);
+          stBg = foc ? RGB(8, 12, 20) : RGBA(245, 197, 24, 42);
           stFg = RGB(245, 197, 24);
         }
         if (focWatch && !watched) {
           stTxt = "MARK WATCHED";
-          stBg = ACC;
-          stFg = RGB(10, 14, 24);
+          stBg = FOCUS_CYAN;
+          stFg = RGB(8, 12, 20);
         } else if (focWatch && watched) {
-          stTxt = "✓ WATCHED";
+          stTxt = "\xe2\x9c\x93 WATCHED";
           stBg = RGB(52, 211, 153);
-          stFg = RGB(10, 14, 24);
+          stFg = RGB(8, 12, 20);
         }
         if (stTxt) {
-          float sw = text_width(stTxt, 15, 800, 0) + 24.0f;
-          float sx = ix + iw - sw - 18.0f;
-          float sy = ey + 24.0f;
-          gfx_rrect(sx, sy, sw, 32.0f, 10.0f, stBg);
-          gfx_ring(sx, sy, sw, 32.0f, 10.0f, focWatch ? 2.5f : 1.2f, focWatch ? RGB(255, 255, 255) : stFg);
-          text_draw(stTxt, sx + sw * 0.5f, sy + 7.0f, 15, 800, stFg, 0, 0, ALIGN_CENTER);
+          float sw = text_width(stTxt, 15, 800, 0) + 26.0f;
+          float sx = ex + ew - sw - 18.0f;
+          float sy = ey + 28.0f;
+          if (focWatch) gfx_scale_push(1.06f, 1.06f, sx + sw * 0.5f, sy + 17.0f);
+          gfx_rrect(sx, sy, sw, 34.0f, 10.0f, stBg);
+          if (focWatch) {
+            draw_focus_frame(sx, sy, sw, 34.0f, 10.0f);
+          } else {
+            gfx_ring(sx, sy, sw, 34.0f, 10.0f, 1.2f, stFg);
+          }
+          text_draw(stTxt, sx + sw * 0.5f, sy + 8.0f, 15, 800, stFg, 0, 0, ALIGN_CENTER);
+          if (focWatch) gfx_scale_pop();
         }
 
         /* Thin bottom progress bar for in-progress episodes */
         if (isResume && epCw->durSec > 10.0) {
           float pct = clampf((float)(epCw->posSec / epCw->durSec), 0.04f, 1.0f);
-          gfx_rrect(ix + 102.0f, ey + 70.0f, iw - 126.0f, 4.0f, 2.0f,
-                    foc ? RGBA(10, 14, 24, 80) : RGBA(255, 255, 255, 32));
-          gfx_rrect(ix + 102.0f, ey + 70.0f, (iw - 126.0f) * pct, 4.0f, 2.0f,
-                    foc ? RGB(10, 14, 24) : ACC);
+          float barW = ew - (textX - ex) - 24.0f;
+          gfx_rrect(textX, ey + EP_CARD_H - 10.0f, barW, 4.0f, 2.0f,
+                    foc ? RGBA(8, 12, 20, 80) : RGBA(255, 255, 255, 34));
+          gfx_rrect(textX, ey + EP_CARD_H - 10.0f, barW * pct, 4.0f, 2.0f,
+                    foc ? RGB(8, 12, 20) : FOCUS_CYAN);
         }
+        if (foc) gfx_scale_pop();
       }
     }
     return;
@@ -474,41 +597,51 @@ static void detail_draw(void) {
   const char *btns3[3] = { "Resume", "Start from Beginning", "Open in VLC" };
   const char *btns2[2] = { "Play Movie", "Open in VLC" };
   const char **btns = (nBtns == 3) ? btns3 : btns2;
-  float bx = ix, by = 430.0f;
+  float bx = ix, by = 408.0f;
   for (int i = 0; i < nBtns; i++) {
-    float bw = 240.0f, bh = 58.0f;
+    float bw = 252.0f, bh = 60.0f;
     int foc = (focusRow == 0 && !topNav.active && btnIdx == i);
     if (foc) {
-      gfx_rrect(bx, by, bw, bh, 16.0f, ACC);
-      text_draw(btns[i], bx + bw * 0.5f, by + 16.0f, 22, 700, RGB(10, 14, 24), 0, 0, ALIGN_CENTER);
+      gfx_scale_push(1.06f, 1.06f, bx + bw * 0.5f, by + bh * 0.5f);
+      gfx_rrect(bx, by, bw, bh, 16.0f, FOCUS_CYAN);
+      draw_focus_frame(bx, by, bw, bh, 16.0f);
+      text_draw(btns[i], bx + bw * 0.5f, by + 17.0f, 22, 800, RGB(8, 12, 20), 0, 0, ALIGN_CENTER);
+      gfx_scale_pop();
     } else {
-      gfx_rrect(bx, by, bw, bh, 16.0f, RGBA(255, 255, 255, 24));
-      gfx_ring(bx, by, bw, bh, 16.0f, 1.5f, RGBA(255, 255, 255, 45));
-      text_draw(btns[i], bx + bw * 0.5f, by + 16.0f, 22, 600, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
+      gfx_rrect(bx, by, bw, bh, 16.0f, RGBA(26, 33, 50, 220));
+      gfx_ring(bx, by, bw, bh, 16.0f, 1.4f, RGBA(255, 255, 255, 45));
+      text_draw(btns[i], bx + bw * 0.5f, by + 17.0f, 22, 600, RGB(241, 245, 249), 0, 0, ALIGN_CENTER);
     }
-    bx += bw + 20.0f;
+    bx += bw + 22.0f;
   }
 
   /* Top Cast Row */
   if (hasTmdb && tmdbDet.ncast > 0) {
-    text_draw("Top Cast (Click actor to search films)", ix, 534.0f, 22, 700, RGB(226, 232, 240), 0, 0, ALIGN_LEFT);
+    text_draw("Top Cast (OK to search films)", ix, 518.0f, 22, 700, RGB(226, 232, 240), 0, 0, ALIGN_LEFT);
     int show = tmdbDet.ncast < 8 ? tmdbDet.ncast : 8;
-    float cx0 = ix, cy = 580.0f, cw = 166.0f, ch = 228.0f, gap = 16.0f;
+    float cx0 = ix, cy = 562.0f, cw = 164.0f, ch = 238.0f, gap = 18.0f;
     for (int i = 0; i < show; i++) {
       float cx = cx0 + i * (cw + gap);
-      if (cx + cw > SB_W - 40.0f) break;
+      if (cx + cw > SB_W - 48.0f) break;
       int foc = (focusRow == 1 && !topNav.active && castIdx == i);
       if (foc) gfx_scale_push(1.06f, 1.06f, cx + cw * 0.5f, cy + ch * 0.5f);
-      gfx_rrect(cx, cy, cw, ch, 16.0f, RGB(22, 29, 46));
+      gfx_rrect(cx, cy, cw, ch, 16.0f, RGB(20, 26, 40));
+      int drewCast = 0;
       if (tmdbDet.cast[i].profileUrl[0]) {
         float asp = 0.0f;
-        GLuint ctex = img_get(tmdbDet.cast[i].profileUrl, 150, 150, &asp);
-        if (ctex) gfx_image(ctex, cx + 18.0f, cy + 14.0f, cw - 36.0f, 126.0f, 12.0f, 0xffffffffu, 0, 0, 1, 1);
+        GLuint ctex = img_get(tmdbDet.cast[i].profileUrl, 132, 136, &asp);
+        if (ctex) {
+          gfx_image(ctex, cx + 16.0f, cy + 14.0f, 132.0f, 136.0f, 12.0f, 0xffffffffu, 0, 0, 1, 1);
+          drewCast = 1;
+        }
       }
-      text_draw(tmdbDet.cast[i].name, cx + cw * 0.5f, cy + 150.0f, 17, 700, RGB(255, 255, 255), 0, cw - 16.0f, ALIGN_CENTER);
-      text_draw(tmdbDet.cast[i].character, cx + cw * 0.5f, cy + 180.0f, 14, 500, RGBA(148, 163, 184, 225), 0, cw - 16.0f, ALIGN_CENTER);
+      if (!drewCast) draw_placeholder_label(tmdbDet.cast[i].name, cx + 16.0f, cy + 14.0f, 132.0f, 136.0f, 12.0f);
+      text_draw(tmdbDet.cast[i].name, cx + cw * 0.5f, cy + 160.0f, 17, 700,
+                foc ? RGB(255, 255, 255) : RGB(241, 245, 249), 0, cw - 16.0f, ALIGN_CENTER);
+      text_draw(tmdbDet.cast[i].character, cx + cw * 0.5f, cy + 190.0f, 14, 500,
+                RGBA(148, 163, 184, 225), 0, cw - 16.0f, ALIGN_CENTER);
       if (foc) {
-        gfx_ring_out(cx, cy, cw, ch, 16.0f, 3.5f, ACC);
+        draw_focus_frame(cx, cy, cw, ch, 16.0f);
         gfx_scale_pop();
       } else {
         gfx_ring(cx, cy, cw, ch, 16.0f, 1.0f, RGBA(148, 163, 184, 48));

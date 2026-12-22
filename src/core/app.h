@@ -56,11 +56,14 @@ void toast(const char *msg, int ms, const char *badge);
 uint32_t accent_color(void);
 uint32_t acc_a(float a);
 #define ACC accent_color()
-#define ACC2 RGB(99, 179, 237)
-#define ACC3 RGB(147, 197, 253)
-#define ACC_D RGB(14, 165, 233)
-#define ACC_FG RGB(255, 255, 255)
-#define PAGE RGB(12, 11, 17)
+#define ACC2 RGB(56, 189, 248)
+#define ACC3 RGB(125, 211, 252)
+#define ACC_D RGB(0, 184, 212)
+#define ACC_FG RGB(6, 18, 28)
+#define PAGE RGB(11, 14, 22)
+#define NAV_RAIL_W 76.0f
+#define NAV_RAIL_EXP_W 240.0f
+#define NAV_CONTENT_X 96.0f
 
 GLuint bg_glass_tex(float *alphaOut);
 unsigned int app_ambient_glass_tex(void);
@@ -74,13 +77,14 @@ void nudge_tick(Nudge *n, float dt);
 float nudge_x(const Nudge *n);
 float nudge_y(const Nudge *n);
 
-/* Top Bar */
+/* Top Bar / Collapsible Left-Rail Sidebar (keeps TopNav symbol compatibility) */
 typedef struct {
   int idx;
   int active;
-  Tween px, pw, pill;
+  Tween px, pw, pill, expand;
   int laidOut;
   float chipX[TAB_COUNT], chipW[TAB_COUNT];
+  float chipY[TAB_COUNT], chipH[TAB_COUNT];
 } TopNav;
 
 extern TopNav topNav;

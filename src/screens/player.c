@@ -118,8 +118,25 @@ static uint64_t current_channel_key(const OtvItem *it) {
   return it ? stream_mem_hash(it->title, it->streamId) : 0ULL;
 }
 
+#define OTV_CYAN RGB(0, 229, 255)
+#define OTV_WHITE_EDGE RGBA(255, 255, 255, 235)
+#define OTV_INK RGB(8, 12, 20)
+
+static void draw_focus_pill(float x, float y, float w, float h, float r) {
+  gfx_ring_out(x, y, w, h, r, 2.5f, RGBA(0, 229, 255, 115));
+  gfx_rrect(x, y, w, h, r, OTV_CYAN);
+  gfx_ring(x + 1.5f, y + 1.5f, w - 3.0f, h - 3.0f, r > 1.5f ? r - 1.5f : r, 1.5f, OTV_WHITE_EDGE);
+}
+
 static void start_stream(const char *url, int isLive) {
   checkpoint = (PlaybackCheckpoint){.lastMs = SDL_GetTicks()};
+  seekBadgeUntil = 0;
+  seekBadgeTxt[0] = 0;
+  numExpireAt = 0;
+  panelMode = 0;
+  panelIdx = 0;
+  panelScroll = 0;
+  panelTrackCount = 0;
   snprintf(curUrl, sizeof curUrl, "%s", url ? url : "");
   video_set_window(0, 0, SB_W, SB_H);
   video_set_live(isLive);
@@ -282,11 +299,27 @@ void player_close(void) {
   if (!pOpen) return;
   player_checkpoint();
   pendingSeekSec = 0.0;
+  returnToDetail = 0;
   pOpen = 0;
   panelMode = 0;
+  panelIdx = 0;
+  panelScroll = 0;
+  panelTrackCount = 0;
   osdVisible = 0;
+  osdHideAt = 0;
+  osdRow = 0;
+  dockIdx = 1;
+  liveHudFocus = 0;
+  liveBtnIdx = 0;
+  speedIdx = 2;
+  aspectMode = 0;
   numLen = 0;
   numBuf[0] = 0;
+  numExpireAt = 0;
+  seekBadgeUntil = 0;
+  seekBadgeTxt[0] = 0;
+  curUrl[0] = 0;
+  checkpoint = (PlaybackCheckpoint){0};
   tween_set(&osdAlpha, 0.0f);
   if (lastOsdOpenSent != 0) { video_set_osd_open(0); lastOsdOpenSent = 0; }
   video_unload();
@@ -400,7 +433,7 @@ static void panel_apply_style_row(int styleRow) {
 
 static int panel_key(int k) {
   int total = panel_row_count();
-  if (k == K_BACK) {
+  if (k == K_BACK || (panelMode == 4 && k == K_LEFT)) {
     if (panelMode == 4) {
       panelMode = 2;
       panelIdx = 0;
@@ -430,6 +463,11 @@ static int panel_key(int k) {
     else if (panelIdx >= panelScroll + 7) panelScroll = panelIdx - 6;
     show_osd(10.0f);
     sound_focus();
+    return 1;
+  }
+  if (panelMode == 2 && k == K_RIGHT && panelIdx == 0) {
+    open_subs_lang_panel();
+    sound_play(SND_TOGGLE);
     return 1;
   }
   if (panelMode == 2 && (k == K_LEFT || k == K_RIGHT) && panelIdx >= 1) {
@@ -482,7 +520,7 @@ static void draw_info_panel(void) {
   float pw = 480.0f, ph = 292.0f;
   float px = 64.0f, py = 64.0f;
   glass_draw(px, py, pw, ph, 22.0f, 0.94f, 0, 0, NULL);
-  text_draw("Playback Info", px + 28.0f, py + 24.0f, 24, 700, ACC, 0, 0, ALIGN_LEFT);
+  text_draw("Playback Info", px + 28.0f, py + 24.0f, 24, 700, OTV_CYAN, 0, 0, ALIGN_LEFT);
   text_draw("Back to close", px + pw - 28.0f, py + 29.0f, 15, 500, RGBA(148, 163, 184, 210), 0, 0, ALIGN_RIGHT);
 
   int vw = video_width(), vh = video_height();
@@ -521,16 +559,18 @@ static void draw_next_ep_card(void) {
   float cw = 480.0f, ch = 152.0f;
   float cx = SB_W - cw - 64.0f, cy = SB_H - ch - 290.0f;
   glass_draw(cx, cy, cw, ch, 20.0f, 0.95f, 0, 0, NULL);
+  gfx_ring_out(cx, cy, cw, ch, 20.0f, 2.0f, RGBA(0, 229, 255, 130));
+  gfx_ring(cx, cy, cw, ch, 20.0f, 1.0f, RGBA(255, 255, 255, 120));
   char hdr[64];
   snprintf(hdr, sizeof hdr, "UP NEXT   ·   S%02d E%02d", nx->season, nx->epNum);
-  text_draw(hdr, cx + 26.0f, cy + 20.0f, 16, 800, ACC, 0, 0, ALIGN_LEFT);
+  text_draw(hdr, cx + 26.0f, cy + 20.0f, 16, 800, OTV_CYAN, 0, 0, ALIGN_LEFT);
   text_draw(nx->title[0] ? nx->title : "Next Episode", cx + 26.0f, cy + 48.0f, 22, 700, RGB(255, 255, 255), 0, cw - 52.0f, ALIGN_LEFT);
   char sub[64];
   snprintf(sub, sizeof sub, "Playing in %ds   ·   OK: Play   ·   Back: Cancel", nextEpRemain);
   text_draw(sub, cx + 26.0f, cy + 92.0f, 16, 600, RGBA(203, 213, 225, 230), 0, cw - 52.0f, ALIGN_LEFT);
   float pct = clampf(1.0f - (float)nextEpRemain / 10.0f, 0.0f, 1.0f);
   gfx_rrect(cx + 26.0f, cy + 124.0f, cw - 52.0f, 6.0f, 3.0f, RGBA(255, 255, 255, 36));
-  gfx_rrect(cx + 26.0f, cy + 124.0f, (cw - 52.0f) * pct, 6.0f, 3.0f, ACC);
+  gfx_rrect(cx + 26.0f, cy + 124.0f, (cw - 52.0f) * pct, 6.0f, 3.0f, OTV_CYAN);
 }
 
 static void draw_track_panel(void) {
@@ -547,7 +587,7 @@ static void draw_track_panel(void) {
 
   glass_draw(px, py, pw, ph, 24.0f, 0.96f, 0, 0, NULL);
   text_draw(panelMode == 1 ? "Audio Tracks" : (panelMode == 4 ? "Subtitle Languages" : "Subtitles & Style"),
-            px + 30.0f, py + 26.0f, 26, 700, ACC, 0, 0, ALIGN_LEFT);
+            px + 30.0f, py + 26.0f, 26, 700, OTV_CYAN, 0, 0, ALIGN_LEFT);
   text_draw("Back to close", px + pw - 30.0f, py + 32.0f, 16, 500, RGBA(148, 163, 184, 210), 0, 0, ALIGN_RIGHT);
 
   int curAudio = (panelMode == 1) ? video_audio_current() : -1;
@@ -607,16 +647,18 @@ static void draw_track_panel(void) {
       }
     }
 
-    uint32_t bg = foc ? RGBA(30, 56, 86, 240) : (active ? RGBA(56, 189, 248, 36) : RGBA(20, 26, 40, 190));
-    uint32_t bd = foc ? ACC : (active ? RGBA(56, 189, 248, 170) : RGBA(255, 255, 255, 22));
+    uint32_t bg = foc ? RGBA(12, 34, 46, 242) : (active ? RGBA(0, 229, 255, 28) : RGBA(20, 26, 40, 190));
+    uint32_t bd = foc ? OTV_CYAN : (active ? RGBA(0, 229, 255, 165) : RGBA(255, 255, 255, 22));
+    if (foc) gfx_ring_out(px + 24.0f, ry, pw - 48.0f, 58.0f, 14.0f, 2.5f, RGBA(0, 229, 255, 120));
     gfx_rrect(px + 24.0f, ry, pw - 48.0f, 58.0f, 14.0f, bg);
-    gfx_ring(px + 24.0f, ry, pw - 48.0f, 58.0f, 14.0f, foc ? 2.0f : 1.0f, bd);
+    gfx_ring(px + 24.0f, ry, pw - 48.0f, 58.0f, 14.0f, foc ? 2.5f : 1.0f, bd);
+    if (foc) gfx_ring(px + 26.0f, ry + 2.0f, pw - 52.0f, 54.0f, 12.0f, 1.2f, OTV_WHITE_EDGE);
 
     char label[200];
     if (active) snprintf(label, sizeof label, "\xe2\x9c\x93  %s", left);
     else snprintf(label, sizeof label, "%s", left);
     text_draw(label, px + 44.0f, ry + 16.0f, 20, active || foc ? 700 : 600,
-              foc ? RGB(255, 255, 255) : (active ? ACC : RGB(226, 232, 240)), 0, 260.0f, ALIGN_LEFT);
+              foc ? RGB(255, 255, 255) : (active ? OTV_CYAN : RGB(226, 232, 240)), 0, 260.0f, ALIGN_LEFT);
     if (right[0]) {
       uint32_t rcol = isUnsup ? RGB(248, 113, 113) : (isForced ? RGB(245, 197, 24) : RGBA(203, 213, 225, 225));
       text_draw(right, px + pw - 44.0f, ry + 18.0f, 17, 600, rcol, 0, 240.0f, ALIGN_RIGHT);
@@ -828,6 +870,12 @@ int player_key(int k) {
     player_close();
     return 1;
   }
+  if (k == K_INFO) {
+    panelMode = (panelMode == 3) ? 0 : 3;
+    show_osd(10.0f);
+    sound_play(SND_TAB);
+    return 1;
+  }
   if (k == K_PLAYPAUSE || k == K_PLAY || k == K_PAUSE) {
     if (video_state() == VID_PAUSED) video_play();
     else video_pause();
@@ -852,6 +900,11 @@ int player_key(int k) {
       osdRow = 0;
       show_osd(4.5f);
       sound_focus();
+      return 1;
+    }
+    if (k == K_DOWN) {
+      osdRow = 0;
+      hide_osd();
       return 1;
     }
     if (k == K_OK) {
@@ -995,7 +1048,7 @@ void player_draw(void) {
   /* Top-right channel number entry badge */
   if (pIsLive && numLen > 0) {
     glass_draw(SB_W - 240.0f, 54.0f, 160.0f, 76.0f, 18.0f, 0.92f, 0, 0, NULL);
-    text_draw(numBuf, SB_W - 160.0f, 70.0f, 38, 800, ACC, 2.0f, 0, ALIGN_CENTER);
+    text_draw(numBuf, SB_W - 160.0f, 70.0f, 38, 800, OTV_CYAN, 2.0f, 0, ALIGN_CENTER);
   }
 
   /* Center loading / buffering / error indicator */
@@ -1055,8 +1108,8 @@ void player_draw(void) {
       float btw = text_width(lBtns[i], 19, 700, 0) + 40.0f;
       int foc = (liveHudFocus && liveBtnIdx == i);
       if (foc) {
-        gfx_rrect(btnX, btnY, btw, btnH, 24.0f, ACC);
-        text_draw(lBtns[i], btnX + btw * 0.5f, btnY + 12.0f, 19, 700, RGB(10, 14, 24), 0, 0, ALIGN_CENTER);
+        draw_focus_pill(btnX, btnY, btw, btnH, 24.0f);
+        text_draw(lBtns[i], btnX + btw * 0.5f, btnY + 12.0f, 19, 700, OTV_INK, 0, 0, ALIGN_CENTER);
       } else {
         lglass_shell(btnX, btnY, btw, btnH, 24.0f, RGBA(14, 18, 28, 130), 0.9f);
         uint32_t tc = (i == 0 && isFav) ? RGB(245, 197, 24) : RGB(241, 245, 249);
@@ -1086,17 +1139,20 @@ void player_draw(void) {
       float bk = clampf((float)(buf / dur), 0.0f, 1.0f);
       float pk = clampf((float)(pos / dur), 0.0f, 1.0f);
       if (bk > 0.002f) gfx_rrect(bx, by, bw * bk, bh, 4.0f, RGBA(255, 255, 255, 88));
-      if (pk > 0.002f) gfx_rrect(bx, by, bw * pk, bh, 4.0f, ACC);
+      if (pk > 0.002f) gfx_rrect(bx, by, bw * pk, bh, 4.0f, OTV_CYAN);
       if (osdRow == 0) {
-        gfx_circle(bx + bw * pk, by + bh * 0.5f, 10.0f, RGB(255, 255, 255));
+        float hx = bx + bw * pk, hy = by + bh * 0.5f;
+        gfx_circle(hx, hy, 15.0f, RGBA(0, 229, 255, 85));
+        gfx_circle(hx, hy, 11.0f, OTV_CYAN);
+        gfx_circle(hx, hy, 7.5f, RGB(255, 255, 255));
       }
     }
 
     if (seekBadgeTxt[0] && app_now() < seekBadgeUntil) {
       float sbx = bx + (dur > 0.5 ? bw * clampf((float)(pos / dur), 0.04f, 0.96f) : bw * 0.5f);
       float sbw = text_width(seekBadgeTxt, 18, 800, 0) + 26.0f;
-      gfx_rrect(sbx - sbw * 0.5f, by - 40.0f, sbw, 30.0f, 15.0f, ACC);
-      text_draw(seekBadgeTxt, sbx, by - 34.0f, 18, 800, RGB(10, 14, 24), 0, 0, ALIGN_CENTER);
+      draw_focus_pill(sbx - sbw * 0.5f, by - 42.0f, sbw, 32.0f, 16.0f);
+      text_draw(seekBadgeTxt, sbx, by - 35.0f, 18, 800, OTV_INK, 0, 0, ALIGN_CENTER);
     }
 
     char tPos[32], tDur[48];
@@ -1136,8 +1192,8 @@ void player_draw(void) {
       if (i == 9) curX = bx + bw - btnW; /* Pin VLC cleanly on right */
       int foc = (osdRow == 1 && dockIdx == i);
       if (foc) {
-        gfx_rrect(curX, btnY, btnW, btnH, 24.0f, ACC);
-        text_draw(lbls[i], curX + btnW * 0.5f, btnY + 12.0f, 19, 700, RGB(10, 14, 24), 0, 0, ALIGN_CENTER);
+        draw_focus_pill(curX, btnY, btnW, btnH, 24.0f);
+        text_draw(lbls[i], curX + btnW * 0.5f, btnY + 12.0f, 19, 700, OTV_INK, 0, 0, ALIGN_CENTER);
       } else {
         lglass_shell(curX, btnY, btnW, btnH, 24.0f, RGBA(12, 16, 26, 120), 0.85f);
         text_draw(lbls[i], curX + btnW * 0.5f, btnY + 12.0f, 19, 600, RGB(241, 245, 249), 0, 0, ALIGN_CENTER);

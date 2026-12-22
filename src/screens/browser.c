@@ -21,6 +21,26 @@
 
 #define MAX_PILLS 40
 #define MAX_POOL 8192
+#define FOCUS_CYAN RGB(0, 229, 255)
+#define CANVAS_BG  RGB(11, 14, 22)
+#define GRID_Y0    204.0f
+
+static void draw_focus_frame(float x, float y, float w, float h, float r) {
+  gfx_ring_out(x - 3.0f, y - 3.0f, w + 6.0f, h + 6.0f, r + 3.0f, 5.0f, RGBA(0, 229, 255, 72));
+  gfx_ring_out(x, y, w, h, r, 3.5f, FOCUS_CYAN);
+  gfx_ring(x, y, w, h, r, 1.5f, RGBA(255, 255, 255, 235));
+}
+
+static void draw_card_placeholder(const char *title, float x, float y, float w, float h, float r) {
+  gfx_rrect(x, y, w, h, r, RGB(18, 23, 36));
+  char mono[4] = "?";
+  if (title && *title) {
+    mono[0] = (char)toupper((unsigned char)title[0]);
+    mono[1] = 0;
+  }
+  float fsz = h > 300.0f ? 64.0f : 42.0f;
+  text_draw(mono, x + w * 0.5f, y + h * 0.5f - fsz * 0.55f, (int)fsz, 800, RGBA(100, 116, 139, 105), 0, 0, ALIGN_CENTER);
+}
 
 static BrowseParams curParams;
 static OtvItemList curList;
@@ -271,13 +291,13 @@ static void strip_card_year(const char *raw, char *out, size_t cap) {
 
 static void ensure_visible(int isPoster) {
   int row = focusIdx / 4;
-  float ch = isPoster ? 576.0f : 252.0f;
-  float rowH = isPoster ? 616.0f : 284.0f;
-  float y = 268.0f + row * rowH;
-  if (y + ch - targetScrollY > SB_H - 56.0f) {
-    targetScrollY = y + ch - (SB_H - 56.0f);
-  } else if (y - targetScrollY < 268.0f) {
-    targetScrollY = y - 268.0f;
+  float ch = isPoster ? 588.0f : 258.0f;
+  float rowH = isPoster ? 626.0f : 290.0f;
+  float y = GRID_Y0 + row * rowH;
+  if (y + ch - targetScrollY > SB_H - 42.0f) {
+    targetScrollY = y + ch - (SB_H - 42.0f);
+  } else if (y - targetScrollY < GRID_Y0) {
+    targetScrollY = y - GRID_Y0;
   }
   if (targetScrollY < 0.0f) targetScrollY = 0.0f;
 }
@@ -305,6 +325,7 @@ static int browser_key(int k) {
     }
     if (k == K_LEFT) {
       if (focusPill > 0) { focusPill--; sound_focus(); }
+      else { inPills = 0; topnav_focus((int)activeModeTab); }
       return 1;
     }
     if (k == K_RIGHT) {
@@ -346,6 +367,7 @@ static int browser_key(int k) {
   }
   if (k == K_LEFT) {
     if (focusIdx % 4 > 0) { focusIdx--; sound_focus(); }
+    else { topnav_focus((int)activeModeTab); }
     return 1;
   }
   if (k == K_RIGHT) {
@@ -372,47 +394,52 @@ static void browser_tick(float dt) {
 
 static void browser_draw(void) {
   int isPoster = (curParams.kind == BROWSE_XTREAM_VOD || curParams.kind == BROWSE_XTREAM_SERIES);
+  gfx_rect(0, 0, SB_W, SB_H, CANVAS_BG);
 
   if (loading) {
     const char *msg = (curParams.kind == BROWSE_XTREAM_SERIES) ? "Fetching series..."
       : (curParams.kind == BROWSE_XTREAM_VOD) ? "Fetching movies..."
       : "Fetching channels...";
-    text_draw(msg, SB_W * 0.5f, SB_H * 0.5f, 28, 600, RGBA(203, 213, 225, 220), 0, 0, ALIGN_CENTER);
+    text_draw(msg, 104.0f + (SB_W - 104.0f) * 0.5f, SB_H * 0.5f, 28, 600, RGBA(203, 213, 225, 220), 0, 0, ALIGN_CENTER);
   } else if (errMsg[0]) {
-    text_draw(errMsg, SB_W * 0.5f, SB_H * 0.5f, 26, 600, RGB(248, 113, 113), 0, 900.0f, ALIGN_CENTER);
+    text_draw(errMsg, 104.0f + (SB_W - 104.0f) * 0.5f, SB_H * 0.5f, 26, 600, RGB(248, 113, 113), 0, 900.0f, ALIGN_CENTER);
   } else if (nfiltered == 0) {
-    text_draw("No items found in this category.", SB_W * 0.5f, SB_H * 0.5f, 26, 600, RGBA(148, 163, 184, 220), 0, 0, ALIGN_CENTER);
+    text_draw("No items found in this category.", 104.0f + (SB_W - 104.0f) * 0.5f, SB_H * 0.5f, 26, 600, RGBA(148, 163, 184, 220), 0, 0, ALIGN_CENTER);
   } else {
-    /* 4-Column Grid (borderless 2:3 Stremio-style posters for VOD/Series, 16:9 cards for Live TV) */
-    float cw = isPoster ? 340.0f : 415.0f;
-    float ch = isPoster ? 576.0f : 252.0f;
-    float rowH = isPoster ? 616.0f : 284.0f;
-    float gap = isPoster ? 52.0f : 36.0f;
-    float x0 = isPoster ? 204.0f : 72.0f;
-    float y0 = 268.0f;
+    /* 4-Column Grid cleared past slim left rail (x >= 104px) */
+    float cw = isPoster ? 340.0f : 408.0f;
+    float ch = isPoster ? 588.0f : 258.0f;
+    float rowH = isPoster ? 626.0f : 290.0f;
+    float gap = isPoster ? 64.0f : 40.0f;
+    float x0 = isPoster ? 210.0f : 110.0f;
+    float y0 = GRID_Y0;
 
-    int firstRow = (int)(scrollY / rowH) - 1;
+    int maxRow = (nfiltered - 1) / 4;
+    int firstRow = (int)((scrollY - 30.0f) / rowH);
     if (firstRow < 0) firstRow = 0;
-    int lastRow = firstRow + 5;
+    int lastRow = (int)((scrollY + SB_H - y0 + rowH) / rowH);
+    if (lastRow > maxRow) lastRow = maxRow;
 
     for (int row = firstRow; row <= lastRow; row++) {
+      float y = y0 + row * rowH - scrollY;
+      if (y + ch < 176.0f || y > SB_H + 30.0f) continue;
+
       for (int col = 0; col < 4; col++) {
         int idx = row * 4 + col;
         if (idx >= nfiltered) break;
         float x = x0 + col * (cw + gap);
-        float y = y0 + row * rowH - scrollY;
-        if (y + ch < 220.0f || y > SB_H + 40.0f) continue;
 
         const OtvItem *it = &curList.items[filtered[idx]];
         int focused = (!inPills && !topNav.active && focusIdx == idx);
-        if (focused) gfx_scale_push(1.05f, 1.05f, x + cw * 0.5f, y + (isPoster ? 245.0f : ch * 0.5f));
+        if (focused) gfx_scale_push(1.06f, 1.06f, x + cw * 0.5f, y + (isPoster ? 250.0f : ch * 0.5f));
 
         if (isPoster) {
-          float imgH = 490.0f;
-          gfx_rrect(x, y, cw, imgH, 16.0f, RGB(20, 26, 40));
+          float imgH = 500.0f;
+          int drew = 0;
+          gfx_rrect(x, y, cw, imgH, 16.0f, RGB(18, 23, 36));
           if (it->logo[0]) {
             float asp = 0.0f;
-            GLuint tex = img_get(it->logo, 340, 490, &asp);
+            GLuint tex = img_get(it->logo, 340, 500, &asp);
             if (tex) {
               float dw = cw, dh = imgH;
               if (asp > 0.01f) {
@@ -422,9 +449,15 @@ static void browser_draw(void) {
               float dx = x + (cw - dw) * 0.5f;
               float dy = y + (imgH - dh) * 0.5f;
               gfx_image(tex, dx, dy, dw, dh, 16.0f, 0xffffffffu, 0, 0, 1, 1);
+              drew = 1;
             }
           }
-          if (focused) gfx_ring_out(x, y, cw, imgH, 16.0f, 4.0f, ACC);
+          if (!drew) draw_card_placeholder(it->title, x, y, cw, imgH, 16.0f);
+          if (focused) {
+            draw_focus_frame(x, y, cw, imgH, 16.0f);
+          } else {
+            gfx_ring(x, y, cw, imgH, 16.0f, 1.0f, RGBA(148, 163, 184, 34));
+          }
           {
             const char *qb = quality_badge_of(it->title, it->category);
             if (qb[0] && strcmp(qb, "SD") != 0 && strcmp(qb, "HD") != 0) {
@@ -432,10 +465,10 @@ static void browser_draw(void) {
               float qx = x + 10.0f;
               float qy = y + 10.0f;
               uint32_t qcol = !strcmp(qb, "DV") ? RGB(245, 197, 24)
-                            : !strcmp(qb, "4K") ? ACC
+                            : !strcmp(qb, "4K") ? FOCUS_CYAN
                             : !strcmp(qb, "HDR") ? RGB(52, 211, 153)
                             : RGB(186, 230, 253);
-              gfx_rrect(qx, qy, qtw, 26.0f, 7.0f, RGBA(10, 14, 24, 225));
+              gfx_rrect(qx, qy, qtw, 26.0f, 7.0f, RGBA(10, 14, 24, 228));
               gfx_ring(qx, qy, qtw, 26.0f, 7.0f, 1.2f, qcol);
               text_draw(qb, qx + qtw * 0.5f, qy + 4.0f, 14, 800, qcol, 0, 0, ALIGN_CENTER);
             }
@@ -447,24 +480,25 @@ static void browser_draw(void) {
               float btw = text_width(bTxt, 15, 800, 0) + 18.0f;
               float bx = x + cw - btw - 10.0f;
               float by = y + 10.0f;
-              uint32_t bcol = (bSrc == RATING_SRC_IMDB) ? RGB(245, 197, 24) : ACC;
-              gfx_rrect(bx, by, btw, 28.0f, 8.0f, RGBA(10, 14, 24, 220));
+              uint32_t bcol = (bSrc == RATING_SRC_IMDB) ? RGB(245, 197, 24) : FOCUS_CYAN;
+              gfx_rrect(bx, by, btw, 28.0f, 8.0f, RGBA(10, 14, 24, 225));
               gfx_ring(bx, by, btw, 28.0f, 8.0f, 1.2f, bcol);
               text_draw(bTxt, bx + btw * 0.5f, by + 5.0f, 15, 800, bcol, 0, 0, ALIGN_CENTER);
             }
           }
           char disp[256];
           strip_card_year(it->title, disp, sizeof disp);
-          text_draw_wrapped(disp, x + cw * 0.5f, y + imgH + 16.0f, cw - 8.0f, 2, 30, 700,
-                            focused ? RGB(255, 255, 255) : RGB(226, 232, 240), 0, ALIGN_CENTER, 35.0f);
+          text_draw_wrapped(disp, x + cw * 0.5f, y + imgH + 14.0f, cw - 8.0f, 2, 26, 700,
+                            focused ? RGB(255, 255, 255) : RGB(226, 232, 240), 0, ALIGN_CENTER, 32.0f);
           if (focused) gfx_scale_pop();
         } else {
-          gfx_rrect(x, y, cw, ch, 18.0f, RGB(22, 29, 46));
-          float imgH = 155.0f;
+          gfx_rrect(x, y, cw, ch, 18.0f, RGB(20, 26, 40));
+          float imgH = 160.0f;
           gfx_rrect(x + 10.0f, y + 10.0f, cw - 20.0f, imgH, 12.0f, RGB(12, 16, 26));
+          int drew = 0;
           if (it->logo[0]) {
             float asp = 0.0f;
-            GLuint tex = img_get(it->logo, 260, 160, &asp);
+            GLuint tex = img_get(it->logo, 388, 152, &asp);
             if (tex) {
               float bw = cw - 20.0f, bh = imgH - 8.0f, dw = bw, dh = bh;
               if (asp > 0.01f) {
@@ -472,8 +506,10 @@ static void browser_draw(void) {
                 else { dw = bw; dh = bw / asp; }
               }
               gfx_image(tex, x + 10.0f + (bw - dw) * 0.5f, y + 14.0f + (bh - dh) * 0.5f, dw, dh, 10.0f, 0xffffffffu, 0, 0, 1, 1);
+              drew = 1;
             }
           }
+          if (!drew) draw_card_placeholder(it->title, x + 10.0f, y + 10.0f, cw - 20.0f, imgH, 12.0f);
           {
             const char *qb = quality_badge_of(it->title, it->category);
             if (qb[0] && strcmp(qb, "SD") != 0 && strcmp(qb, "HD") != 0) {
@@ -481,65 +517,69 @@ static void browser_draw(void) {
               float qx = x + cw - qtw - 18.0f;
               float qy = y + 18.0f;
               uint32_t qcol = !strcmp(qb, "DV") ? RGB(245, 197, 24)
-                            : !strcmp(qb, "4K") ? ACC
+                            : !strcmp(qb, "4K") ? FOCUS_CYAN
                             : !strcmp(qb, "HDR") ? RGB(52, 211, 153)
                             : RGB(186, 230, 253);
-              gfx_rrect(qx, qy, qtw, 24.0f, 6.0f, RGBA(10, 14, 24, 225));
+              gfx_rrect(qx, qy, qtw, 24.0f, 6.0f, RGBA(10, 14, 24, 228));
               gfx_ring(qx, qy, qtw, 24.0f, 6.0f, 1.2f, qcol);
               text_draw(qb, qx + qtw * 0.5f, qy + 4.0f, 13, 800, qcol, 0, 0, ALIGN_CENTER);
             }
           }
-          float ty = y + imgH + 22.0f;
-          text_draw(it->title, x + 18.0f, ty, 23, 700, RGB(255, 255, 255), 0, cw - 36.0f, ALIGN_LEFT);
+          float ty = y + imgH + 20.0f;
+          text_draw(it->title, x + 18.0f, ty, 22, 700,
+                    focused ? RGB(255, 255, 255) : RGB(241, 245, 249), 0, cw - 36.0f, ALIGN_LEFT);
           if (it->category[0]) {
-            text_draw(it->category, x + 18.0f, ty + 34.0f, 16, 500, RGBA(148, 163, 184, 230), 0, cw - 36.0f, ALIGN_LEFT);
+            text_draw(it->category, x + 18.0f, ty + 32.0f, 16, 500, RGBA(148, 163, 184, 230), 0, cw - 36.0f, ALIGN_LEFT);
           }
           if (focused) {
-            gfx_ring_out(x, y, cw, ch, 18.0f, 4.0f, ACC);
+            draw_focus_frame(x, y, cw, ch, 18.0f);
             gfx_scale_pop();
           } else {
-            gfx_ring(x, y, cw, ch, 18.0f, 1.5f, RGBA(148, 163, 184, 55));
+            gfx_ring(x, y, cw, ch, 18.0f, 1.2f, RGBA(148, 163, 184, 46));
           }
         }
       }
     }
   }
 
-  /* Solid header mask so scrolled cards never overlap pills or Top Bar */
-  gfx_rect(0, 0, SB_W, 250.0f, RGB(10, 14, 24));
+  /* Solid obsidian header mask so scrolled cards never overlap title or pills */
+  gfx_rect(0, 0, SB_W, 184.0f, CANVAS_BG);
 
-  /* Header */
-  text_draw(curParams.title[0] ? curParams.title : "Browse", 72.0f, 128.0f, 36, 700, RGB(248, 250, 252), 0, 0, ALIGN_LEFT);
+  /* Header (cleared past slim left rail) */
+  text_draw(curParams.title[0] ? curParams.title : "Browse", 110.0f, 44.0f, 38, 800, RGB(248, 250, 252), 0, SB_W - 340.0f, ALIGN_LEFT);
 
   char cntStr[64];
   if (loading) snprintf(cntStr, sizeof cntStr, "Loading...");
   else snprintf(cntStr, sizeof cntStr, "%d items", nfiltered);
-  text_draw(cntStr, SB_W - 72.0f, 138.0f, 22, 600, ACC, 0, 0, ALIGN_RIGHT);
+  text_draw(cntStr, SB_W - 58.0f, 54.0f, 22, 700, FOCUS_CYAN, 0, 0, ALIGN_RIGHT);
 
   /* Sub-category pills (clean, prefix-free, easy to read) */
   if (npills > 0) {
-    float px = 72.0f;
-    float py = 186.0f;
+    float px = 110.0f;
+    float py = 112.0f;
     for (int i = 0; i < npills; i++) {
       char lbl[128];
       if (i == 0) snprintf(lbl, sizeof lbl, "%s", pills[i]);
       else format_pill_label(pills[i], lbl, sizeof lbl);
-      float tw = text_width(lbl, 22, 700, 0);
-      float pw = tw + 42.0f;
-      if (px + pw > SB_W - 72.0f) break;
+      float tw = text_width(lbl, 21, 700, 0);
+      float pw = tw + 40.0f;
+      if (px + pw > SB_W - 58.0f) break;
       int isAct = (i == activePill);
       int isFoc = (inPills && !topNav.active && focusPill == i);
       if (isFoc) {
-        gfx_rrect(px, py, pw, 48.0f, 24.0f, ACC);
-        text_draw(lbl, px + pw * 0.5f, py + 11.0f, 22, 700, RGB(10, 14, 24), 0, 0, ALIGN_CENTER);
+        gfx_scale_push(1.06f, 1.06f, px + pw * 0.5f, py + 23.0f);
+        gfx_rrect(px, py, pw, 46.0f, 23.0f, FOCUS_CYAN);
+        draw_focus_frame(px, py, pw, 46.0f, 23.0f);
+        text_draw(lbl, px + pw * 0.5f, py + 11.0f, 21, 800, RGB(8, 12, 20), 0, 0, ALIGN_CENTER);
+        gfx_scale_pop();
       } else if (isAct) {
-        gfx_rrect(px, py, pw, 48.0f, 24.0f, RGBA(56, 189, 248, 72));
-        gfx_ring(px, py, pw, 48.0f, 24.0f, 2.0f, ACC);
-        text_draw(lbl, px + pw * 0.5f, py + 11.0f, 22, 700, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
+        gfx_rrect(px, py, pw, 46.0f, 23.0f, RGBA(0, 229, 255, 44));
+        gfx_ring(px, py, pw, 46.0f, 23.0f, 1.8f, FOCUS_CYAN);
+        text_draw(lbl, px + pw * 0.5f, py + 11.0f, 21, 700, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
       } else {
-        gfx_rrect(px, py, pw, 48.0f, 24.0f, RGB(28, 37, 56));
-        gfx_ring(px, py, pw, 48.0f, 24.0f, 1.0f, RGBA(148, 163, 184, 55));
-        text_draw(lbl, px + pw * 0.5f, py + 11.0f, 22, 600, RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
+        gfx_rrect(px, py, pw, 46.0f, 23.0f, RGB(24, 32, 48));
+        gfx_ring(px, py, pw, 46.0f, 23.0f, 1.0f, RGBA(148, 163, 184, 55));
+        text_draw(lbl, px + pw * 0.5f, py + 11.0f, 21, 600, RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
       }
       px += pw + 14.0f;
     }

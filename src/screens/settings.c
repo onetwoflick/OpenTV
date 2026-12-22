@@ -189,7 +189,10 @@ static int settings_key(int k) {
     return 1;
   }
 
-  if (k == K_LEFT) { colIdx = 0; sound_focus(); return 1; }
+  if (k == K_LEFT) {
+    if (colIdx == 0) { topnav_focus(TAB_SETTINGS); return 1; }
+    colIdx = 0; sound_focus(); return 1;
+  }
   if (k == K_RIGHT) { colIdx = 1; sound_focus(); return 1; }
 
   if (k == K_UP) {
@@ -305,11 +308,25 @@ static void settings_tick(float dt) {
   }
 }
 
+#define OTV_CYAN RGB(0, 229, 255)
+#define OTV_WHITE_EDGE RGBA(255, 255, 255, 230)
+
+static void draw_focus_ring(float x, float y, float w, float h, float r) {
+  gfx_ring_out(x, y, w, h, r, 3.0f, OTV_CYAN);
+  gfx_ring(x + 1.0f, y + 1.0f, w - 2.0f, h - 2.0f, r > 1.0f ? r - 1.0f : r, 1.4f, OTV_WHITE_EDGE);
+}
+
+static void draw_obsidian_card(float x, float y, float w, float h, float r) {
+  gfx_rrect(x, y, w, h, r, RGBA(11, 14, 22, 232));
+  gfx_ring(x, y, w, h, r, 1.2f, RGBA(255, 255, 255, 20));
+}
+
 static void draw_field(const char *label, const char *val, int mask, float x, float y, float w, int focused, int editing) {
-  text_draw(label, x, y, 18, 600, editing ? ACC : RGBA(148, 163, 184, 220), 0, 0, ALIGN_LEFT);
+  text_draw(label, x, y, 18, 600, (focused || editing) ? OTV_CYAN : RGBA(148, 163, 184, 220), 0, 0, ALIGN_LEFT);
   float by = y + 26.0f;
-  gfx_rrect(x, by, w, 54.0f, 14.0f, editing ? RGB(15, 32, 54) : RGB(20, 26, 40));
-  gfx_ring(x, by, w, 54.0f, 14.0f, (focused || editing) ? 1.8f : 1.0f, (focused || editing) ? ACC : RGBA(255, 255, 255, 28));
+  gfx_rrect(x, by, w, 54.0f, 14.0f, editing ? RGB(10, 32, 44) : (focused ? RGB(15, 24, 38) : RGB(18, 22, 34)));
+  if (focused || editing) draw_focus_ring(x, by, w, 54.0f, 14.0f);
+  else gfx_ring(x, by, w, 54.0f, 14.0f, 1.0f, RGBA(255, 255, 255, 26));
   char disp[128];
   if (mask && val && *val) {
     size_t len = strlen(val);
@@ -323,12 +340,13 @@ static void draw_field(const char *label, const char *val, int mask, float x, fl
 }
 
 static void settings_draw(void) {
-  text_draw("Settings", 72.0f, 128.0f, 38, 700, RGB(255, 255, 255), 0, 0, ALIGN_LEFT);
+  /* Offset cleanly past slim left-rail sidebar (~76px wide) */
+  text_draw("Settings", 108.0f, 56.0f, 38, 700, RGB(255, 255, 255), 0, 0, ALIGN_LEFT);
 
   /* Left Panel: IPTV Xtream Login */
-  float lx = 72.0f, ly = 196.0f, lw = 840.0f, lh = 560.0f;
-  glass_draw(lx, ly, lw, lh, 22.0f, 1.0f, 0, 0, NULL);
-  text_draw("IPTV Xtream Account", lx + 32.0f, ly + 26.0f, 26, 700, ACC, 0, 0, ALIGN_LEFT);
+  float lx = 108.0f, ly = 126.0f, lw = 820.0f, lh = 560.0f + QR_OFFSET;
+  draw_obsidian_card(lx, ly, lw, lh, 22.0f);
+  text_draw("IPTV Xtream Account", lx + 32.0f, ly + 26.0f, 26, 700, OTV_CYAN, 0, 0, ALIGN_LEFT);
 
   draw_field("Server URL (e.g. http://provider.com:8080)", cfg.serverUrl, 0, lx + 32.0f, ly + 74.0f, lw - 64.0f, !topNav.active && colIdx == 0 && rowLeft == 0, editingField == 0);
   draw_field("Username", cfg.username, 0, lx + 32.0f, ly + 170.0f, lw - 64.0f, !topNav.active && colIdx == 0 && rowLeft == 1, editingField == 1);
@@ -338,11 +356,13 @@ static void settings_draw(void) {
   float by = ly + 372.0f;
   int focConn = (!topNav.active && colIdx == 0 && rowLeft == 3);
   int focDisc = (!topNav.active && colIdx == 0 && rowLeft == 4);
-  gfx_rrect(lx + 32.0f, by, 280.0f, 54.0f, 14.0f, focConn ? ACC : RGBA(56, 189, 248, 50));
+  gfx_rrect(lx + 32.0f, by, 280.0f, 54.0f, 14.0f, focConn ? OTV_CYAN : RGBA(0, 229, 255, 42));
+  if (focConn) draw_focus_ring(lx + 32.0f, by, 280.0f, 54.0f, 14.0f);
   text_draw(connecting ? "Connecting..." : "Save & Connect", lx + 172.0f, by + 14.0f, 21, 700,
-            focConn ? RGB(10, 14, 24) : RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
+            focConn ? RGB(8, 12, 20) : RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
 
   gfx_rrect(lx + 332.0f, by, 220.0f, 54.0f, 14.0f, focDisc ? RGB(239, 68, 68) : RGBA(239, 68, 68, 45));
+  if (focDisc) draw_focus_ring(lx + 332.0f, by, 220.0f, 54.0f, 14.0f);
   text_draw("Disconnect", lx + 442.0f, by + 14.0f, 21, 700, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
 
   if (statusMsg[0]) {
@@ -350,12 +370,12 @@ static void settings_draw(void) {
   }
 
   /* Right Panel: Playback, Auto-Update & Companion QR */
-  float rx = 950.0f, ry = 196.0f, rw = 898.0f, rh = 560.0f + QR_OFFSET;
-  glass_draw(rx, ry, rw, rh, 22.0f, 1.0f, 0, 0, NULL);
+  float rx = 964.0f, ry = 126.0f, rw = 892.0f, rh = 560.0f + QR_OFFSET;
+  draw_obsidian_card(rx, ry, rw, rh, 22.0f);
 
   char panelTitle[96];
   snprintf(panelTitle, sizeof panelTitle, "Playback & Updates");
-  text_draw(panelTitle, rx + 32.0f, ry + 26.0f, 26, 700, ACC, 0, 0, ALIGN_LEFT);
+  text_draw(panelTitle, rx + 32.0f, ry + 26.0f, 26, 700, OTV_CYAN, 0, 0, ALIGN_LEFT);
 
   const char *defPl = strcmp(store_get("default_player", "exo"), "vlc") == 0 ? "External (VLC / MX)" : "Built-in Media3 + FFmpeg";
   const char *dtsRaw = store_get("dtsMode", "auto");
@@ -401,10 +421,11 @@ static void settings_draw(void) {
     if (i >= 8) break;
     float iy = ry + 78.0f + v * 64.0f;
     int foc = (!topNav.active && colIdx == 1 && rowRight == row);
-    gfx_rrect(rx + 32.0f, iy, rw - 64.0f, 54.0f, 14.0f, foc ? RGBA(30, 48, 72, 230) : RGBA(20, 26, 40, 190));
-    gfx_ring(rx + 32.0f, iy, rw - 64.0f, 54.0f, 14.0f, foc ? 1.8f : 1.0f, foc ? ACC : RGBA(255, 255, 255, 22));
+    gfx_rrect(rx + 32.0f, iy, rw - 64.0f, 54.0f, 14.0f, foc ? RGBA(12, 34, 46, 240) : RGBA(18, 22, 34, 210));
+    if (foc) draw_focus_ring(rx + 32.0f, iy, rw - 64.0f, 54.0f, 14.0f);
+    else gfx_ring(rx + 32.0f, iy, rw - 64.0f, 54.0f, 14.0f, 1.0f, RGBA(255, 255, 255, 22));
     text_draw(rLabels[i], rx + 52.0f, iy + 14.0f, 20, 600, foc ? RGB(255, 255, 255) : RGB(226, 232, 240), 0, 0, ALIGN_LEFT);
-    text_draw(rVals[i], rx + rw - 52.0f, iy + 14.0f, 19, 700, ACC, 0, 420.0f, ALIGN_RIGHT);
+    text_draw(rVals[i], rx + rw - 52.0f, iy + 14.0f, 19, 700, OTV_CYAN, 0, 420.0f, ALIGN_RIGHT);
   }
 
   /* Companion QR Code */
@@ -413,7 +434,7 @@ static void settings_draw(void) {
     qr_draw(qrUrl, rx + 32.0f, ry + 346.0f, 180.0f, 16.0f, 12.0f);
     text_draw("Phone Companion", rx + 234.0f, ry + 368.0f, 22, 700, RGB(255, 255, 255), 0, 0, ALIGN_LEFT);
     text_draw("Scan QR code on your phone to type URLs or search.", rx + 234.0f, ry + 406.0f, 18, 500, RGBA(148, 163, 184, 220), 0, rw - 270.0f, ALIGN_LEFT);
-    text_draw(qrUrl, rx + 234.0f, ry + 448.0f, 17, 500, ACC, 0, rw - 270.0f, ALIGN_LEFT);
+    text_draw(qrUrl, rx + 234.0f, ry + 448.0f, 17, 500, OTV_CYAN, 0, rw - 270.0f, ALIGN_LEFT);
   }
 }
 

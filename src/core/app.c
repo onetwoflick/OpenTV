@@ -395,25 +395,34 @@ void app_init(void) {
 static int okHoldActive = 0;
 static int okHoldFired = 0;
 static double okHoldAt = 0.0;
+static Scr okHoldScr = SCR_HOME;
+
+static int ok_hold_allowed(void) {
+  return !player_is_open() && !topNav.active &&
+         (SCR == SCR_HOME || SCR == SCR_LIVE || SCR == SCR_SEARCH);
+}
 
 void app_key(int k, int down, int repeat) {
 #ifdef OTV_BETA
   extern int settings_update_press(int, int, int);
   if (SCR == SCR_SETTINGS && !player_is_open() && settings_update_press(k, down, repeat)) return;
 #endif
-  if (k == K_OK && SCR == SCR_HOME && !player_is_open() && !topNav.active) {
+  if (k == K_OK && ok_hold_allowed()) {
     if (down && !repeat) {
-      okHoldActive = 1; okHoldFired = 0; okHoldAt = nowSec; return;
+      okHoldActive = 1; okHoldFired = 0; okHoldAt = nowSec; okHoldScr = SCR; return;
     }
     if (!down) {
-      int shouldClick = (okHoldActive && !okHoldFired);
+      int shouldClick = (okHoldActive && !okHoldFired && okHoldScr == SCR);
       okHoldActive = 0; okHoldFired = 0;
       if (shouldClick && screens[SCR] && screens[SCR]->key) screens[SCR]->key(K_OK);
       return;
     }
     return;
   }
-  if (!down) return;
+  if (!down) {
+    if (k == K_OK) { okHoldActive = 0; okHoldFired = 0; }
+    return;
+  }
   if (repeat && k == K_OK && (SCR == SCR_SETTINGS || SCR == SCR_SEARCH)) return;
   if (player_is_open() && player_key(k)) return;
   if (topnav_key(k)) return;
@@ -430,9 +439,9 @@ void app_tick(float dt) {
   lastDt = dt > 0.001f && dt < 0.1f ? dt : 0.016f;
   nowSec += lastDt;
   frameNum++;
-  if (okHoldActive && !okHoldFired && nowSec - okHoldAt >= 0.55) {
+  if (okHoldActive && !okHoldFired && nowSec - okHoldAt >= 0.50) {
     okHoldFired = 1;
-    if (SCR == SCR_HOME && !player_is_open() && !topNav.active && screens[SCR] && screens[SCR]->key) {
+    if (ok_hold_allowed() && okHoldScr == SCR && screens[SCR] && screens[SCR]->key) {
       screens[SCR]->key(K_LONG_OK);
     }
   }

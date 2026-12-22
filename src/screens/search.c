@@ -1,5 +1,7 @@
 #include "core/app.h"
+#include "core/ep_watched.h"
 #include "core/keys.h"
+#include "core/live_history.h"
 #include "core/httpd.h"
 #include "core/json.h"
 #include "core/tmdb.h"
@@ -57,6 +59,18 @@ static int nresults = 0;
 static int focusIdx = 0;
 static float scrollY = 0.0f;
 static float targetScrollY = 0.0f;
+
+/* Long-press context menu modal */
+static int ctxOpen = 0;
+static int ctxRow = 0;
+static int ctxTargetIdx = -1;
+
+static void item_watch_key(const OtvItem *it, char *out, size_t cap) {
+  if (!it) { if (cap) out[0] = 0; return; }
+  if (it->streamUrl[0]) snprintf(out, cap, "%s", it->streamUrl);
+  else if (it->isSeries && it->seriesId > 0) snprintf(out, cap, "series:%ld", it->seriesId);
+  else snprintf(out, cap, "%s", it->title);
+}
 
 static TmdbActor topActor;
 static int hasActor = 0;
@@ -411,6 +425,9 @@ static void search_enter(const void *params) {
   }
   phoneSeq = httpd_typed(0, NULL, 0);
   clearBtn = 0;
+  ctxOpen = 0;
+  ctxRow = 0;
+  ctxTargetIdx = -1;
   if (params && *(const char *)params) {
     snprintf(query, sizeof query, "%s", (const char *)params);
     inInput = 0;
@@ -478,6 +495,63 @@ static void ensure_visible(void) {
 }
 
 static int search_key(int k) {
+  if (ctxOpen) {
+    if (ctxTargetIdx < 0 || ctxTargetIdx >= nresults) {
+      ctxOpen = 0;
+      return 1;
+    }
+    const OtvItem *it = &results[ctxTargetIdx];
+    int isVodOrSer = (it->isVod || it->isSeries);
+    int nOpts = isVodOrSer ? 4 : 3;
+    if (k == K_BACK) {
+      ctxOpen = 0;
+      sound_focus();
+      return 1;
+    }
+    if (k == K_UP) {
+      if (ctxRow > 0) { ctxRow--; sound_focus(); }
+      return 1;
+    }
+    if (k == K_DOWN) {
+      if (ctxRow + 1 < nOpts) { ctxRow++; sound_focus(); }
+      return 1;
+    }
+    if (k == K_OK) {
+      ctxOpen = 0;
+      if (isVodOrSer) {
+        if (ctxRow == 0) {
+          if (it->isSeries) app_go(SCR_DETAIL, it, 0);
+          else player_play_item(it, NULL, 0, 0);
+          sound_play(SND_PLAY);
+        } else if (ctxRow == 1) {
+          app_go(SCR_DETAIL, it, 0);
+          sound_play(SND_PLAY);
+        } else if (ctxRow == 2) {
+          char wkey[520];
+          item_watch_key(it, wkey, sizeof wkey);
+          int nw = ep_toggle_watched(wkey);
+          toast(nw ? "Marked as Watched" : "Marked as Unwatched", 1800, it->isSeries ? "SERIES" : "MOVIE");
+          sound_play(SND_TOGGLE);
+        } else {
+          sound_focus();
+        }
+      } else {
+        if (ctxRow == 0) {
+          player_play_item(it, NULL, 0, 0);
+          sound_play(SND_PLAY);
+        } else if (ctxRow == 1) {
+          int fav = lh_toggle_fav(it, it->streamUrl);
+          toast(fav ? "Added to Favourites" : "Removed from Favourites", 1800, "LIVE");
+          sound_play(SND_TOGGLE);
+        } else {
+          sound_focus();
+        }
+      }
+      return 1;
+    }
+    return 1;
+  }
+
   if (k == K_DEL) {
     pop_utf8(query);
     if (!query[0]) clearBtn = 0;
@@ -573,6 +647,13 @@ static int search_key(int k) {
     return 1;
   }
   if (k == K_RIGHT && focusIdx % 4 < 3 && focusIdx + 1 < nresults) { focusIdx++; sound_focus(); return 1; }
+  if (k == K_LONG_OK && nresults > 0) {
+    ctxOpen = 1;
+    ctxRow = 0;
+    ctxTargetIdx = focusIdx;
+    sound_focus();
+    return 1;
+  }
   if (k == K_OK && nresults > 0) {
     const OtvItem *it = &results[focusIdx];
     if (it->isVod || it->isSeries) app_go(SCR_DETAIL, it, 0);
@@ -730,6 +811,57 @@ static void search_draw(void) {
       gfx_rrect(cx, sy, cw, sh, 20.0f, RGBA(28, 36, 54, 220));
       gfx_ring(cx, sy, cw, sh, 20.0f, 1.2f, RGBA(148, 163, 184, 55));
       text_draw("Clear", cx + cw * 0.5f, sy + 20.0f, 22, 700, RGB(241, 245, 249), 0, 0, ALIGN_CENTER);
+    }
+  }
+
+  /* Long-press Context Menu Modal */
+  if (ctxOpen && ctxTargetIdx >= 0 && ctxTargetIdx < nresults) {
+    const OtvItem *it = &results[ctxTargetIdx];
+    int isVodOrSer = (it->isVod || it->isSeries);
+    const char *opts[4];
+    int nOpts = 0;
+    if (isVodOrSer) {
+      char wkey[520];
+      item_watch_key(it, wkey, sizeof wkey);
+      int watched = ep_is_watched(wkey);
+      opts[nOpts++] = it->isSeries ? "Open Series" : "Play Now";
+      opts[nOpts++] = "View Details";
+      opts[nOpts++] = watched ? "Mark as Unwatched" : "Mark as Watched";
+      opts[nOpts++] = "Close";
+    } else {
+      int fav = lh_is_fav(it->streamUrl);
+      opts[nOpts++] = "Watch Now";
+      opts[nOpts++] = fav ? "Remove from Favourites" : "Add to Favourites";
+      opts[nOpts++] = "Close";
+    }
+
+    gfx_rect(0, 0, SB_W, SB_H, RGBA(4, 7, 14, 188));
+    float mw = 560.0f;
+    float mh = 136.0f + nOpts * 76.0f;
+    float mx = 76.0f + (SB_W - 76.0f - mw) * 0.5f;
+    float my = (SB_H - mh) * 0.5f;
+    gfx_rrect(mx, my, mw, mh, 24.0f, RGB(15, 20, 32));
+    gfx_ring(mx, my, mw, mh, 24.0f, 1.5f, RGBA(148, 163, 184, 72));
+
+    const char *kindLbl = it->isSeries ? "SERIES" : it->isVod ? "MOVIE" : "LIVE TV";
+    text_draw(kindLbl, mx + 32.0f, my + 24.0f, 14, 800, FOCUS_CYAN, 0, 0, ALIGN_LEFT);
+    text_draw(it->title, mx + 32.0f, my + 48.0f, 26, 800, RGB(255, 255, 255), 0, mw - 64.0f, ALIGN_LEFT);
+    gfx_rect(mx + 32.0f, my + 96.0f, mw - 64.0f, 1.0f, RGBA(148, 163, 184, 48));
+
+    float ry = my + 116.0f;
+    for (int i = 0; i < nOpts; i++) {
+      int foc = (ctxRow == i);
+      float rx = mx + 28.0f, rw = mw - 56.0f, rh = 60.0f;
+      if (foc) {
+        gfx_rrect(rx, ry, rw, rh, 14.0f, FOCUS_CYAN);
+        draw_focus_frame(rx, ry, rw, rh, 14.0f);
+        text_draw(opts[i], rx + 24.0f, ry + 17.0f, 22, 800, RGB(8, 12, 20), 0, rw - 48.0f, ALIGN_LEFT);
+      } else {
+        gfx_rrect(rx, ry, rw, rh, 14.0f, RGBA(26, 34, 52, 220));
+        gfx_ring(rx, ry, rw, rh, 14.0f, 1.0f, RGBA(148, 163, 184, 40));
+        text_draw(opts[i], rx + 24.0f, ry + 17.0f, 22, 600, RGB(226, 232, 240), 0, rw - 48.0f, ALIGN_LEFT);
+      }
+      ry += 76.0f;
     }
   }
 }

@@ -1,7 +1,10 @@
 #include "core/app.h"
+#include "core/catalog.h"
 #include "core/cw.h"
 #include "core/ep_watched.h"
 #include "core/keys.h"
+#include "core/streams.h"
+#include "core/stremio.h"
 #include "core/tmdb.h"
 #include "core/xtream.h"
 #include "platform/plat.h"
@@ -43,6 +46,133 @@ static OtvItem curItem;
 static TmdbMovieDetails tmdbDet;
 static int hasTmdb = 0;
 static int loadingTmdb = 0;
+
+/* Synced Stremio Stream Picker modal state */
+static int spOpen = 0;
+static int spLoading = 0;
+static int spPending = 0;
+static int spIdx = 0;
+static int spScroll = 0;
+static StreamCandidate spList[STREAMS_MAX];
+static int spCount = 0;
+
+static void on_streams_update(const StreamCandidate *items, int count, int pending, void *ud) {
+  (void)ud;
+  spCount = count < STREAMS_MAX ? count : STREAMS_MAX;
+  for (int i = 0; i < spCount; i++) spList[i] = items[i];
+  spPending = pending;
+  spLoading = (pending > 0);
+  if (spIdx >= spCount) spIdx = spCount > 0 ? spCount - 1 : 0;
+}
+
+static void open_stream_picker(void) {
+  if (stremio_stream_addon_count() <= 0) {
+    toast("Sign in & sync Stremio addons in Settings > Account & Sync", 2800, "STREMIO");
+    return;
+  }
+  spOpen = 1;
+  spLoading = 1;
+  spPending = 1;
+  spIdx = 0;
+  spScroll = 0;
+  spCount = 0;
+
+  if (catalog_is_item(&curItem)) {
+    char ctype[24], cid[128];
+    catalog_item_id(&curItem, ctype, sizeof ctype, cid, sizeof cid);
+    if (strncmp(curItem.tvgId, "tmdb:", 5) == 0) {
+      int tid = atoi(cid);
+      if (curItem.isSeries) streams_fetch_tmdb_series(tid, 1, 1, on_streams_update, NULL);
+      else streams_fetch_tmdb_movie(tid, on_streams_update, NULL);
+      return;
+    }
+    if (curItem.isSeries) streams_fetch("series", cid, 1, 1, on_streams_update, NULL);
+    else streams_fetch(ctype[0] ? ctype : "movie", cid, 0, 0, on_streams_update, NULL);
+    return;
+  }
+  /* Fallback: if TMDB returned an imdbId for an IPTV movie/series */
+  if (hasTmdb && tmdbDet.imdbId[0]) {
+    if (curItem.isSeries) streams_fetch("series", tmdbDet.imdbId, 1, 1, on_streams_update, NULL);
+    else streams_fetch("movie", tmdbDet.imdbId, 0, 0, on_streams_update, NULL);
+    return;
+  }
+  spLoading = 0;
+  spPending = 0;
+  toast("No IMDb / catalog ID found for stream lookup", 2400, "STREAMS");
+}
+
+static void draw_stream_picker(void) {
+  gfx_rect(0.0f, 0.0f, SB_W, SB_H, RGBA(4, 7, 13, 210));
+  float mw = 960.0f, mh = 680.0f;
+  float mx = NAV_RAIL_W + (SB_W - NAV_RAIL_W - mw) * 0.5f;
+  float my = (SB_H - mh) * 0.5f;
+  gfx_rrect(mx, my, mw, mh, 24.0f, RGB(15, 20, 32));
+  gfx_ring(mx, my, mw, mh, 24.0f, 1.5f, RGBA(148, 163, 184, 65));
+
+  text_draw("Select Stream", mx + 36.0f, my + 28.0f, 30, 800, RGB(255, 255, 255), 0, 0, ALIGN_LEFT);
+  char sub[96];
+  if (spLoading) snprintf(sub, sizeof sub, "Querying synced addons... (%d found)", spCount);
+  else snprintf(sub, sizeof sub, "%d direct HTTPS stream%s", spCount, spCount == 1 ? "" : "s");
+  text_draw(sub, mx + mw - 36.0f, my + 38.0f, 17, 600, FOCUS_CYAN, 0, 0, ALIGN_RIGHT);
+  text_draw(curItem.title, mx + 36.0f, my + 68.0f, 18, 500, RGBA(148, 163, 184, 220), 0, mw - 72.0f, ALIGN_LEFT);
+  gfx_rect(mx + 36.0f, my + 104.0f, mw - 72.0f, 1.0f, RGBA(148, 163, 184, 42));
+
+  if (spCount == 0) {
+    const char *msg = spLoading ? "Searching your Stremio stream addons..."
+                                : "No direct HTTPS streams returned. Check Settings > Account & Sync.";
+    text_draw(msg, mx + mw * 0.5f, my + mh * 0.5f - 10.0f, 20, 600, RGBA(203, 213, 225, 210), 0, mw - 120.0f, ALIGN_CENTER);
+  } else {
+    int vis = 6;
+    float ry0 = my + 124.0f, rh = 72.0f, rg = 10.0f;
+    for (int v = 0; v < vis; v++) {
+      int idx = spScroll + v;
+      if (idx >= spCount) break;
+      const StreamCandidate *sc = &spList[idx];
+      float ry = ry0 + v * (rh + rg);
+      int foc = (idx == spIdx);
+      gfx_rrect(mx + 32.0f, ry, mw - 64.0f, rh, 14.0f, foc ? RGBA(14, 38, 54, 248) : RGBA(24, 31, 48, 210));
+      if (foc) draw_focus_frame(mx + 32.0f, ry, mw - 64.0f, rh, 14.0f);
+      else gfx_ring(mx + 32.0f, ry, mw - 64.0f, rh, 14.0f, 1.0f, RGBA(148, 163, 184, 36));
+
+      /* Left badges */
+      float bx = mx + 52.0f;
+      if (sc->resBadge[0]) {
+        uint32_t rc = !strcmp(sc->resBadge, "4K") ? FOCUS_CYAN : RGB(226, 232, 240);
+        float bw = text_width(sc->resBadge, 14, 800, 0) + 18.0f;
+        gfx_rrect(bx, ry + 12.0f, bw, 24.0f, 6.0f, RGBA(0, 0, 0, 140));
+        gfx_ring(bx, ry + 12.0f, bw, 24.0f, 6.0f, 1.0f, rc);
+        text_draw(sc->resBadge, bx + bw * 0.5f, ry + 16.0f, 14, 800, rc, 0, 0, ALIGN_CENTER);
+        bx += bw + 8.0f;
+      }
+      if (sc->hdrBadge[0]) {
+        uint32_t hc = !strcmp(sc->hdrBadge, "DV") ? RGB(245, 197, 24) : RGB(52, 211, 153);
+        float bw = text_width(sc->hdrBadge, 13, 800, 0) + 16.0f;
+        gfx_rrect(bx, ry + 12.0f, bw, 24.0f, 6.0f, RGBA(0, 0, 0, 140));
+        gfx_ring(bx, ry + 12.0f, bw, 24.0f, 6.0f, 1.0f, hc);
+        text_draw(sc->hdrBadge, bx + bw * 0.5f, ry + 16.0f, 13, 800, hc, 0, 0, ALIGN_CENTER);
+        bx += bw + 8.0f;
+      }
+      if (sc->codecBadge[0]) {
+        float bw = text_width(sc->codecBadge, 13, 700, 0) + 14.0f;
+        gfx_rrect(bx, ry + 12.0f, bw, 24.0f, 6.0f, RGBA(255, 255, 255, 22));
+        text_draw(sc->codecBadge, bx + bw * 0.5f, ry + 16.0f, 13, 700, RGB(203, 213, 225), 0, 0, ALIGN_CENTER);
+        bx += bw + 8.0f;
+      }
+      if (sc->audioBadge[0]) {
+        float bw = text_width(sc->audioBadge, 13, 700, 0) + 14.0f;
+        gfx_rrect(bx, ry + 12.0f, bw, 24.0f, 6.0f, RGBA(255, 255, 255, 22));
+        text_draw(sc->audioBadge, bx + bw * 0.5f, ry + 16.0f, 13, 700, RGB(203, 213, 225), 0, 0, ALIGN_CENTER);
+        bx += bw + 8.0f;
+      }
+      char rightInfo[96];
+      if (sc->sizeLabel[0]) snprintf(rightInfo, sizeof rightInfo, "%s  ·  %s", sc->sizeLabel, sc->addonName);
+      else snprintf(rightInfo, sizeof rightInfo, "%s", sc->addonName);
+      text_draw(rightInfo, mx + mw - 52.0f, ry + 16.0f, 15, 700, RGB(226, 232, 240), 0, 260.0f, ALIGN_RIGHT);
+      text_draw(sc->title, mx + 52.0f, ry + 42.0f, 15, 500, RGBA(148, 163, 184, 225), 0, mw - 104.0f, ALIGN_LEFT);
+    }
+  }
+  text_draw("Up/Down Move   •   OK Play Direct HTTPS   •   Back Close", mx + mw * 0.5f, my + mh - 36.0f, 15, 600, RGBA(148, 163, 184, 200), 0, 0, ALIGN_CENTER);
+}
 
 static OtvSeriesInfo serInfo;
 static int hasSerInfo = 0;
@@ -169,7 +299,45 @@ static void ensure_ep_visible(void) {
 }
 
 static int detail_key(int k) {
+  if (spOpen) {
+    if (k == K_BACK) {
+      streams_cancel();
+      spOpen = 0;
+      sound_play(SND_TAB);
+      return 1;
+    }
+    if (k == K_UP && spIdx > 0) {
+      spIdx--;
+      if (spIdx < spScroll) spScroll = spIdx;
+      sound_focus();
+      return 1;
+    }
+    if (k == K_DOWN && spIdx + 1 < spCount) {
+      spIdx++;
+      if (spIdx >= spScroll + 6) spScroll = spIdx - 5;
+      sound_focus();
+      return 1;
+    }
+    if (k == K_OK && spCount > 0 && spIdx < spCount) {
+      const StreamCandidate *sc = &spList[spIdx];
+      OtvItem playIt = curItem;
+      snprintf(playIt.streamUrl, sizeof playIt.streamUrl, "%s", sc->url);
+      snprintf(playIt.streams[0].url, sizeof playIt.streams[0].url, "%s", sc->url);
+      playIt.nstreams = 1;
+      playIt.activeStreamIdx = 0;
+      playIt.isVod = !sc->isLive;
+      playIt.isXtream = 0;
+      streams_cancel();
+      spOpen = 0;
+      player_play_item(&playIt, NULL, 0, 0);
+      sound_play(SND_PLAY);
+      return 1;
+    }
+    return 1;
+  }
+
   if (k == K_BACK) {
+    streams_cancel();
     app_back();
     return 1;
   }
@@ -244,6 +412,11 @@ static int detail_key(int k) {
     if (k == K_RIGHT && btnIdx + 1 < nBtns) { btnIdx++; sound_focus(); return 1; }
     if (k == K_DOWN && hasTmdb && tmdbDet.ncast > 0) { focusRow = 1; castIdx = 0; sound_focus(); return 1; }
     if (k == K_OK) {
+      if (catalog_is_item(&curItem) || !curItem.streamUrl[0]) {
+        open_stream_picker();
+        sound_play(SND_PLAY);
+        return 1;
+      }
       if (nBtns == 3) {
         if (btnIdx == 0) {
           player_play_item_at(&curItem, NULL, 0, 0, cw->posSec);
@@ -648,6 +821,7 @@ static void detail_draw(void) {
       }
     }
   }
+  if (spOpen) draw_stream_picker();
 }
 
 void detail_register(void) {

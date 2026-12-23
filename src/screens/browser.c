@@ -2,6 +2,7 @@
 #include "screens/player.h"
 #include "core/app.h"
 #include "core/badges.h"
+#include "core/catalog.h"
 #include "core/ep_watched.h"
 #include "core/keys.h"
 #include "core/live_history.h"
@@ -246,6 +247,8 @@ static void browser_enter(const void *p) {
     const FreeFeedDef *f = m3u_feed_get(curParams.feedIndex);
     if (f) m3u_fetch_feed(f, on_list_loaded, tag);
     else { loading = 0; snprintf(errMsg, sizeof errMsg, "Unknown feed"); }
+  } else if (curParams.kind == BROWSE_CATALOG) {
+    catalog_fetch(curParams.section, 0, NULL, on_list_loaded, tag);
   } else if (curParams.kind == BROWSE_XTREAM_LIVE) {
     xtream_fetch_live(curParams.section, on_list_loaded, tag);
   } else if (curParams.kind == BROWSE_XTREAM_VOD) {
@@ -320,7 +323,7 @@ static void ensure_visible(int isPoster) {
 }
 
 static int browser_key(int k) {
-  int isPoster = (curParams.kind == BROWSE_XTREAM_VOD || curParams.kind == BROWSE_XTREAM_SERIES);
+  int isPoster = (curParams.kind == BROWSE_XTREAM_VOD || curParams.kind == BROWSE_XTREAM_SERIES || curParams.kind == BROWSE_CATALOG);
 
   if (ctxOpen) {
     if (ctxTargetIdx < 0 || ctxTargetIdx >= nfiltered) {
@@ -474,7 +477,7 @@ static void browser_tick(float dt) {
 }
 
 static void browser_draw(void) {
-  int isPoster = (curParams.kind == BROWSE_XTREAM_VOD || curParams.kind == BROWSE_XTREAM_SERIES);
+  int isPoster = (curParams.kind == BROWSE_XTREAM_VOD || curParams.kind == BROWSE_XTREAM_SERIES || curParams.kind == BROWSE_CATALOG);
   gfx_rect(0, 0, SB_W, SB_H, CANVAS_BG);
 
   if (loading) {

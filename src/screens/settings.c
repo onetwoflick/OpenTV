@@ -1,6 +1,7 @@
 #include "core/app.h"
 #include "core/keys.h"
 #include "core/store.h"
+#include "core/stremio.h"
 #include "core/update.h"
 #include "core/xtream.h"
 #include "core/httpd.h"
@@ -45,7 +46,7 @@ static const char *CAT_DESCS[CAT_COUNT] = {
   "Caption appearance, placement, and live visual preview",
   "Home hero banner, poster badges, and motion polish",
   "Aspect ratio defaults, stream tags, and search preloading",
-  "Xtream IPTV credentials and phone companion typing",
+  "Xtream IPTV, Stremio login/addon sync, and phone companion",
   "Image cache controls, version info, and software updates"
 };
 
@@ -54,16 +55,21 @@ static int cat_row_count(int c) {
     case CAT_PLAYBACK:  return 5;
     case CAT_SUBTITLES: return 3;
     case CAT_DISPLAY:   return 4;
-    case CAT_SOURCES:   return 3;
-    case CAT_ACCOUNT:   return 5;
+    case CAT_SOURCES:   return 3 + (stremio_catalog_count() < 4 ? stremio_catalog_count() : 4);
+    case CAT_ACCOUNT:   return 11;
     case CAT_STORAGE:   return 4;
     default:            return 0;
   }
 }
 
 static OtvConfig cfg;
+static char stEmail[160];
+static char stPass[128];
+static char stKey[256];
+static int  stBusy = 0;
+static int  editingStremio = 0; /* 0 = Xtream field, 1 = Stremio field */
 static Uint32 editorOpenedAt;
-static int editingField = -1; /* 0=url, 1=user, 2=pass */
+static int editingField = -1; /* 0=url/email, 1=user/pass, 2=pass/authKey */
 static int catIdx = CAT_PLAYBACK;
 static int inRight = 0;       /* 0 = category rail, 1 = right pane */
 static int rowIdx = 0;
@@ -96,8 +102,38 @@ static void on_auth_done(int ok, const char *err, const OtvConfig *prof, void *u
   }
 }
 
+static void on_st_sync(int ok, const char *err, int nAddons, int nStream, int nCat, void *ud) {
+  (void)ud; (void)nAddons;
+  stBusy = 0;
+  if (ok) {
+    char msg[96];
+    snprintf(msg, sizeof msg, "Synced %d stream · %d catalog addons", nStream, nCat);
+    toast(msg, 2600, "STREMIO");
+  } else {
+    toast((err && *err) ? err : "Stremio sync failed", 2600, "ERROR");
+  }
+}
+
+static void on_st_login(int ok, const char *err, void *ud) {
+  (void)ud;
+  if (ok) {
+    stPass[0] = 0;
+    snprintf(stKey, sizeof stKey, "%s", stremio_auth_key());
+    stremio_sync_addons(on_st_sync, NULL);
+  } else {
+    stBusy = 0;
+    toast((err && *err) ? err : "Stremio login failed", 2600, "ERROR");
+  }
+}
+
 static void settings_enter(const void *p) {
   (void)p;
+  stremio_init();
+  snprintf(stEmail, sizeof stEmail, "%s", stremio_email());
+  snprintf(stKey, sizeof stKey, "%s", stremio_auth_key());
+  stPass[0] = 0;
+  stBusy = 0;
+  editingStremio = 0;
   xtream_load_config(&cfg);
   editingField = -1;
   SDL_StopTextInput();
@@ -119,6 +155,13 @@ static void settings_leave(void) {
 }
 
 static char *active_field_buf(size_t *cap) {
+  if (editingStremio) {
+    if (editingField == 0) { *cap = sizeof stEmail; return stEmail; }
+    if (editingField == 1) { *cap = sizeof stPass;  return stPass; }
+    if (editingField == 2) { *cap = sizeof stKey;   return stKey; }
+    *cap = 0;
+    return NULL;
+  }
   if (editingField == 0) { *cap = sizeof cfg.serverUrl; return cfg.serverUrl; }
   if (editingField == 1) { *cap = sizeof cfg.username; return cfg.username; }
   if (editingField == 2) { *cap = sizeof cfg.password; return cfg.password; }
@@ -258,9 +301,13 @@ static void activate_right_row(int c, int r) {
       toggle_on_off("quality_badges", "on");
     } else if (r == 2) {
       toggle_on_off("preload_search", "on");
+    } else if (r >= 3) {
+      stremio_catalog_toggle(r - 3);
+      sound_play(SND_TOGGLE);
     }
   } else if (c == CAT_ACCOUNT) {
     if (r <= 2) {
+      editingStremio = 0;
       editingField = r;
 #ifdef SB_ANDROIDTV
       if (!open_account_editor()) {
@@ -280,6 +327,34 @@ static void activate_right_row(int c, int r) {
       memset(&cfg, 0, sizeof cfg);
       snprintf(statusMsg, sizeof statusMsg, "Disconnected");
       toast("IPTV Disconnected", 2200, "IPTV");
+    } else if (r >= 5 && r <= 7) {
+      editingStremio = 1;
+      editingField = r - 5;
+#ifdef SB_ANDROIDTV
+      if (!open_account_editor()) {
+        editingField = -1;
+        toast("Could not open keyboard", 2500, "ERROR");
+      }
+#else
+      editorOpenedAt = SDL_GetTicks();
+      SDL_StartTextInput();
+#endif
+    } else if (r == 8 && !stBusy) {
+      stBusy = 1;
+      if (stKey[0] && !stPass[0]) {
+        stremio_set_auth_key(stKey);
+        stremio_sync_addons(on_st_sync, NULL);
+      } else {
+        stremio_login(stEmail, stPass, on_st_login, NULL);
+      }
+    } else if (r == 9 && !stBusy) {
+      stBusy = 1;
+      if (stKey[0]) stremio_set_auth_key(stKey);
+      stremio_sync_addons(on_st_sync, NULL);
+    } else if (r == 10) {
+      stremio_logout();
+      stEmail[0] = 0; stPass[0] = 0; stKey[0] = 0;
+      toast("Stremio signed out", 2000, "STREMIO");
     }
   } else if (c == CAT_STORAGE) {
     if (r == 0) {
@@ -578,34 +653,70 @@ static void settings_draw(void) {
     draw_setting_row(ix, iy0 + 0 * step, iw, "Default Live Aspect", "Aspect scaling mode applied when opening Live TV channels.", 0, 0, amVal, !topNav.active && inRight && rowIdx == 0);
     draw_setting_row(ix, iy0 + 1 * step, iw, "Show 4K / HDR Badges", "Detect and show resolution / dynamic-range tags on streams.", 1, qualOn, NULL, !topNav.active && inRight && rowIdx == 1);
     draw_setting_row(ix, iy0 + 2 * step, iw, "Preload Search Pool", "Warm catalog index in the background for instant search results.", 1, preOn, NULL, !topNav.active && inRight && rowIdx == 2);
+    int nsc = stremio_catalog_count() < 4 ? stremio_catalog_count() : 4;
+    for (int i = 0; i < nsc; i++) {
+      const StremioCatalog *sc = stremio_catalog_get(i);
+      if (!sc) continue;
+      char desc[160];
+      snprintf(desc, sizeof desc, "Synced from %s (%s)", sc->addonName, sc->type);
+      draw_setting_row(ix, iy0 + (3 + i) * step, iw, sc->name, desc, 1, sc->enabled, NULL, !topNav.active && inRight && rowIdx == 3 + i);
+    }
   } else if (catIdx == CAT_ACCOUNT) {
-    draw_account_field(ix, iy0 + 0 * step, iw, "Server URL (e.g. http://provider.com:8080)", cfg.serverUrl, 0, !topNav.active && inRight && rowIdx == 0, editingField == 0);
-    draw_account_field(ix, iy0 + 1 * step, iw, "Username", cfg.username, 0, !topNav.active && inRight && rowIdx == 1, editingField == 1);
-    draw_account_field(ix, iy0 + 2 * step, iw, "Password", cfg.password, 1, !topNav.active && inRight && rowIdx == 2, editingField == 2);
+    float fs = 64.0f;
+    text_draw("IPTV (XTREAM CODES)", ix, iy0 - 12.0f, 14, 700, OTV_CYAN, 1.0f, 0, ALIGN_LEFT);
+    draw_account_field(ix, iy0 + 10.0f + 0 * fs, iw, "Server URL", cfg.serverUrl, 0, !topNav.active && inRight && rowIdx == 0, !editingStremio && editingField == 0);
+    draw_account_field(ix, iy0 + 10.0f + 1 * fs, iw * 0.49f, "Username", cfg.username, 0, !topNav.active && inRight && rowIdx == 1, !editingStremio && editingField == 1);
+    draw_account_field(ix + iw * 0.51f, iy0 + 10.0f + 1 * fs, iw * 0.49f, "Password", cfg.password, 1, !topNav.active && inRight && rowIdx == 2, !editingStremio && editingField == 2);
 
-    float by = iy0 + 3 * step + 6.0f;
+    float by = iy0 + 148.0f;
     int focConn = (!topNav.active && inRight && rowIdx == 3);
     int focDisc = (!topNav.active && inRight && rowIdx == 4);
-    gfx_rrect(ix, by, 280.0f, 56.0f, 14.0f, focConn ? OTV_CYAN : RGBA(0, 229, 255, 42));
-    if (focConn) gfx_focus_ring(ix, by, 280.0f, 56.0f, 14.0f, OTV_CYAN);
-    text_draw(connecting ? "Connecting..." : "Save & Connect", ix + 140.0f, by + 15.0f, 20, 700,
+    gfx_rrect(ix, by, 230.0f, 48.0f, 12.0f, focConn ? OTV_CYAN : RGBA(0, 229, 255, 42));
+    if (focConn) gfx_focus_ring(ix, by, 230.0f, 48.0f, 12.0f, OTV_CYAN);
+    text_draw(connecting ? "Connecting..." : "Save & Connect", ix + 115.0f, by + 13.0f, 18, 700,
               focConn ? RGB(8, 12, 20) : RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
 
-    gfx_rrect(ix + 300.0f, by, 220.0f, 56.0f, 14.0f, focDisc ? RGB(239, 68, 68) : RGBA(239, 68, 68, 48));
-    if (focDisc) gfx_focus_ring(ix + 300.0f, by, 220.0f, 56.0f, 14.0f, RGB(239, 68, 68));
-    text_draw("Disconnect", ix + 410.0f, by + 15.0f, 20, 700, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
+    gfx_rrect(ix + 246.0f, by, 180.0f, 48.0f, 12.0f, focDisc ? RGB(239, 68, 68) : RGBA(239, 68, 68, 48));
+    if (focDisc) gfx_focus_ring(ix + 246.0f, by, 180.0f, 48.0f, 12.0f, RGB(239, 68, 68));
+    text_draw("Disconnect", ix + 336.0f, by + 13.0f, 18, 700, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
 
     if (statusMsg[0]) {
-      text_draw(statusMsg, ix + 552.0f, by + 16.0f, 18, 600, RGB(226, 232, 240), 0, iw - 556.0f, ALIGN_LEFT);
+      text_draw(statusMsg, ix + 450.0f, by + 14.0f, 16, 600, RGB(226, 232, 240), 0, iw - 454.0f, ALIGN_LEFT);
     }
 
+    float sy = by + 76.0f;
+    text_draw("STREMIO ACCOUNT & ADDON SYNC", ix, sy, 14, 700, OTV_CYAN, 1.0f, 0, ALIGN_LEFT);
+    draw_account_field(ix, sy + 22.0f, iw * 0.49f, "Stremio Email", stEmail, 0, !topNav.active && inRight && rowIdx == 5, editingStremio && editingField == 0);
+    draw_account_field(ix + iw * 0.51f, sy + 22.0f, iw * 0.49f, "Stremio Password", stPass, 1, !topNav.active && inRight && rowIdx == 6, editingStremio && editingField == 1);
+    draw_account_field(ix, sy + 86.0f, iw, "Stremio AuthKey (optional manual paste)", stKey, 1, !topNav.active && inRight && rowIdx == 7, editingStremio && editingField == 2);
+
+    float sby = sy + 158.0f;
+    int fStIn = (!topNav.active && inRight && rowIdx == 8);
+    int fStSy = (!topNav.active && inRight && rowIdx == 9);
+    int fStLo = (!topNav.active && inRight && rowIdx == 10);
+    gfx_rrect(ix, sby, 200.0f, 48.0f, 12.0f, fStIn ? OTV_CYAN : RGBA(0, 229, 255, 42));
+    if (fStIn) gfx_focus_ring(ix, sby, 200.0f, 48.0f, 12.0f, OTV_CYAN);
+    text_draw(stBusy ? "Working..." : "Sign In", ix + 100.0f, sby + 13.0f, 18, 700,
+              fStIn ? RGB(8, 12, 20) : RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
+
+    gfx_rrect(ix + 216.0f, sby, 210.0f, 48.0f, 12.0f, fStSy ? OTV_CYAN : RGBA(56, 189, 248, 38));
+    if (fStSy) gfx_focus_ring(ix + 216.0f, sby, 210.0f, 48.0f, 12.0f, OTV_CYAN);
+    text_draw("Sync Addons", ix + 321.0f, sby + 13.0f, 18, 700,
+              fStSy ? RGB(8, 12, 20) : RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
+
+    gfx_rrect(ix + 442.0f, sby, 160.0f, 48.0f, 12.0f, fStLo ? RGB(239, 68, 68) : RGBA(239, 68, 68, 48));
+    if (fStLo) gfx_focus_ring(ix + 442.0f, sby, 160.0f, 48.0f, 12.0f, RGB(239, 68, 68));
+    text_draw("Sign Out", ix + 522.0f, sby + 13.0f, 18, 700, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
+
+    text_draw(stremio_status_msg(), ix + 622.0f, sby + 14.0f, 16, 600, OTV_CYAN, 0, iw - 626.0f, ALIGN_LEFT);
+
     if (qrUrl[0]) {
-      float qy = by + 94.0f;
-      qr_draw(qrUrl, ix, qy, 176.0f, 14.0f, 12.0f);
-      text_draw("Phone Companion", ix + 206.0f, qy + 24.0f, 22, 700, RGB(255, 255, 255), 0, 0, ALIGN_LEFT);
-      text_draw("Scan this QR code with your phone to type server URLs or credentials effortlessly.",
-                ix + 206.0f, qy + 62.0f, 17, 500, RGBA(148, 163, 184, 220), 0, iw - 220.0f, ALIGN_LEFT);
-      text_draw(qrUrl, ix + 206.0f, qy + 106.0f, 17, 600, OTV_CYAN, 0, iw - 220.0f, ALIGN_LEFT);
+      float qy = sby + 74.0f;
+      qr_draw(qrUrl, ix, qy, 148.0f, 12.0f, 10.0f);
+      text_draw("Phone Companion", ix + 174.0f, qy + 20.0f, 20, 700, RGB(255, 255, 255), 0, 0, ALIGN_LEFT);
+      text_draw("Scan this QR code to type URLs or credentials from your phone.",
+                ix + 174.0f, qy + 54.0f, 16, 500, RGBA(148, 163, 184, 220), 0, iw - 190.0f, ALIGN_LEFT);
+      text_draw(qrUrl, ix + 174.0f, qy + 90.0f, 16, 600, OTV_CYAN, 0, iw - 190.0f, ALIGN_LEFT);
     }
   } else if (catIdx == CAT_STORAGE) {
     char cachePill[32], verPill[64], updPill[128], memPill[64];

@@ -1,10 +1,12 @@
 #include "core/app.h"
+#include "core/catalog.h"
 #include "core/cw.h"
 #include "core/ep_watched.h"
 #include "core/keys.h"
 #include "core/m3u.h"
 #include "core/live_history.h"
 #include "core/store.h"
+#include "core/stremio.h"
 #include "screens/browser.h"
 #include "screens/player.h"
 #include "ui/gfx.h"
@@ -20,6 +22,31 @@ typedef struct {
   const char *section;
   uint32_t c1, c2;
 } HomeCard;
+
+static const HomeCard DISCOVER_CARDS[] = {
+  { "TRENDING NOW", "Top Movies & TV This Week (TMDB)", "trending", RGB(0, 168, 198), RGB(12, 54, 88) },
+  { "POPULAR MOVIES", "Mainstream Hollywood & Global Hits", "pop_movies", RGB(37, 99, 235), RGB(23, 37, 84) },
+  { "POPULAR TV SERIES", "Top Shows & Seasons (No IPTV Needed)", "pop_series", RGB(124, 58, 237), RGB(46, 16, 101) },
+  { "TOP RATED MOVIES", "Highest Rated Films of All Time", "top_movies", RGB(217, 119, 6), RGB(120, 53, 15) },
+  { "NEW MALAYALAM (OTT)", "Digital Releases Ready for Debrid", "ml_new", RGB(225, 29, 72), RGB(136, 19, 55) },
+  { "POPULAR MALAYALAM", "Trending Malayalam Cinema (TMDB)", "ml_pop", RGB(13, 148, 136), RGB(17, 94, 89) }
+};
+
+static int discover_count(void) {
+  return (int)(sizeof DISCOVER_CARDS / sizeof DISCOVER_CARDS[0]);
+}
+
+static int stremio_enabled_idx_at(int pos) {
+  int n = stremio_catalog_count(), seen = 0;
+  for (int i = 0; i < n; i++) {
+    const StremioCatalog *sc = stremio_catalog_get(i);
+    if (sc && sc->enabled) {
+      if (seen == pos) return i;
+      seen++;
+    }
+  }
+  return -1;
+}
 
 static const HomeCard LIVE_CARDS[] = {
   { "MALAYALAM LIVE", "News, Entertainment & Movies", "malayalam", RGB(229, 57, 53), RGB(183, 28, 28) },
@@ -78,11 +105,11 @@ static float home_top_base(void) {
 
 static int current_card_count(void) {
   switch (activeModeTab) {
-    case TAB_FREE:   return m3u_feed_count();
+    case TAB_FREE:   return discover_count() + stremio_enabled_catalog_count() + m3u_feed_count();
     case TAB_LIVE:   return (int)(sizeof LIVE_CARDS / sizeof LIVE_CARDS[0]);
     case TAB_MOVIES: return (int)(sizeof MOVIE_CARDS / sizeof MOVIE_CARDS[0]);
     case TAB_SERIES: return (int)(sizeof SERIES_CARDS / sizeof SERIES_CARDS[0]);
-    default:         return m3u_feed_count();
+    default:         return discover_count() + stremio_enabled_catalog_count() + m3u_feed_count();
   }
 }
 
@@ -390,12 +417,31 @@ static int home_key(int k) {
   if (k == K_OK) {
     BrowseParams bp = {0};
     if (activeModeTab == TAB_FREE) {
-      const FreeFeedDef *f = m3u_feed_get(focusIdx);
-      if (f) {
-        bp.kind = BROWSE_FREE_M3U;
-        bp.feedIndex = focusIdx;
-        snprintf(bp.title, sizeof bp.title, "%s", f->name);
+      int dc = discover_count();
+      int sc = stremio_enabled_catalog_count();
+      if (focusIdx < dc) {
+        bp.kind = BROWSE_CATALOG;
+        snprintf(bp.section, sizeof bp.section, "%s", DISCOVER_CARDS[focusIdx].section);
+        snprintf(bp.title, sizeof bp.title, "%s", DISCOVER_CARDS[focusIdx].title);
         browser_open(&bp);
+      } else if (focusIdx < dc + sc) {
+        int realIdx = stremio_enabled_idx_at(focusIdx - dc);
+        const StremioCatalog *cat = stremio_catalog_get(realIdx);
+        if (cat) {
+          bp.kind = BROWSE_CATALOG;
+          snprintf(bp.section, sizeof bp.section, "stremio:%d", realIdx);
+          snprintf(bp.title, sizeof bp.title, "%s", cat->name);
+          browser_open(&bp);
+        }
+      } else {
+        int mIdx = focusIdx - dc - sc;
+        const FreeFeedDef *f = m3u_feed_get(mIdx);
+        if (f) {
+          bp.kind = BROWSE_FREE_M3U;
+          bp.feedIndex = mIdx;
+          snprintf(bp.title, sizeof bp.title, "%s", f->name);
+          browser_open(&bp);
+        }
       }
     } else if (activeModeTab == TAB_LIVE) {
       bp.kind = BROWSE_XTREAM_LIVE;
@@ -556,12 +602,27 @@ static void draw_home_card(int i, float x, float y, float cw, float ch, int focu
   const char *title = "", *sub = "";
   uint32_t c1 = RGB(37, 99, 235), c2 = RGB(30, 58, 138);
   if (activeModeTab == TAB_FREE) {
-    const FreeFeedDef *f = m3u_feed_get(i);
-    if (f) {
-      title = f->name;
-      sub = f->script[0] ? f->script : f->en;
-      c1 = f->c1;
-      c2 = f->c2;
+    int dc = discover_count();
+    int sc = stremio_enabled_catalog_count();
+    if (i < dc) {
+      title = DISCOVER_CARDS[i].title; sub = DISCOVER_CARDS[i].sub;
+      c1 = DISCOVER_CARDS[i].c1; c2 = DISCOVER_CARDS[i].c2;
+    } else if (i < dc + sc) {
+      int realIdx = stremio_enabled_idx_at(i - dc);
+      const StremioCatalog *cat = stremio_catalog_get(realIdx);
+      if (cat) {
+        title = cat->name;
+        sub = cat->addonName;
+        c1 = RGB(30, 64, 175); c2 = RGB(15, 23, 42);
+      }
+    } else {
+      const FreeFeedDef *f = m3u_feed_get(i - dc - sc);
+      if (f) {
+        title = f->name;
+        sub = f->script[0] ? f->script : f->en;
+        c1 = f->c1;
+        c2 = f->c2;
+      }
     }
   } else if (activeModeTab == TAB_LIVE) {
     title = LIVE_CARDS[i].title; sub = LIVE_CARDS[i].sub;
@@ -776,7 +837,7 @@ static void home_draw(void) {
     catOff = 240.0f;
   }
 
-  const char *heading = (activeModeTab == TAB_FREE) ? "Free Public Web Channels"
+  const char *heading = (activeModeTab == TAB_FREE) ? "Discover & Free Channels"
     : (activeModeTab == TAB_LIVE) ? "Live TV Categories"
     : (activeModeTab == TAB_MOVIES) ? "Movies & 4K VOD"
     : "TV Series";

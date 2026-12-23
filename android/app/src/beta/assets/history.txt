@@ -1,3 +1,6 @@
+3.2.18-beta.22  ·  160
+Stremio Account Login & Addon Sync (email/password or manual AuthKey), IPTV-independent Discover catalogs (TMDB Trending, Popular, Top Rated, New Malayalam Digital/OTT, Popular Malayalam, plus synced Stremio catalog addons with per-row toggles), and a unified direct-HTTPS Stream Picker feeding Media3 ExoPlayer (no P2P/BitTorrent).
+
 3.2.18-beta.21  ·  159
 Beta 21 Major Overhaul: Rich obsidian/slate theme with unmistakable electric-cyan (#00E5FF) + white-inner-edge D-pad focus rings and 1.06x scale-up; collapsible left-rail navigation sidebar; full-bleed cinematic Hero Banners on Home and Detail; strict viewport culling and image decode sizing; 4K playback memory leak fixes (Handler callbacks, OnLayoutChangeListener, surface/listener teardown, img.c OOM/LRU bounds); minimalist transparent OSD and polished Settings.
 

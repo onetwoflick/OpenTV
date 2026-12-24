@@ -232,22 +232,59 @@ void catalog_fetch(const char *section, int skip, const char *searchQuery, Catal
     snprintf(ctx->addonName, sizeof ctx->addonName, "New Malayalam (OTT)");
     snprintf(url, sizeof url,
              "https://api.themoviedb.org/3/discover/movie?api_key=%s&with_original_language=ml"
-             "&include_adult=false&sort_by=primary_release_date.desc&primary_release_date.lte=%s"
-             "&with_release_type=4%%7C5%%7C6&vote_count.gte=1&page=%d",
+             "&watch_region=IN&with_watch_monetization_types=flatrate%%7Crent%%7Cbuy"
+             "&with_runtime.gte=60&vote_count.gte=2&include_video=false&include_adult=false"
+             "&sort_by=primary_release_date.desc&primary_release_date.lte=%s&page=%d",
              key, today, page);
+  } else if (strcmp(section, "ml_2026") == 0 || strcmp(section, "ml_2025") == 0) {
+    const char *yr = (section[6] == '6') ? "2026" : "2025";
+    snprintf(ctx->defaultType, sizeof ctx->defaultType, "movie");
+    snprintf(ctx->addonName, sizeof ctx->addonName, "Malayalam %s", yr);
+    snprintf(url, sizeof url,
+             "https://api.themoviedb.org/3/discover/movie?api_key=%s&with_original_language=ml"
+             "&primary_release_year=%s&watch_region=IN&with_watch_monetization_types=flatrate%%7Crent%%7Cbuy"
+             "&with_runtime.gte=60&vote_count.gte=2&include_video=false&include_adult=false"
+             "&sort_by=primary_release_date.desc&primary_release_date.lte=%s&page=%d",
+             key, yr, today, page);
+  } else if (strcmp(section, "ml_prime") == 0 || strcmp(section, "ml_netflix") == 0 ||
+             strcmp(section, "ml_hotstar") == 0 || strcmp(section, "ml_manorama") == 0 ||
+             strcmp(section, "ml_sonyliv") == 0 || strcmp(section, "ml_zee5") == 0 ||
+             strcmp(section, "ml_sunnxt") == 0) {
+    const char *pid = !strcmp(section, "ml_prime") ? "119"
+                    : !strcmp(section, "ml_netflix") ? "8"
+                    : !strcmp(section, "ml_hotstar") ? "122"
+                    : !strcmp(section, "ml_manorama") ? "482"
+                    : !strcmp(section, "ml_sonyliv") ? "237"
+                    : !strcmp(section, "ml_zee5") ? "232" : "309";
+    const char *pname = !strcmp(section, "ml_prime") ? "Prime Video"
+                      : !strcmp(section, "ml_netflix") ? "Netflix"
+                      : !strcmp(section, "ml_hotstar") ? "JioHotstar"
+                      : !strcmp(section, "ml_manorama") ? "ManoramaMAX"
+                      : !strcmp(section, "ml_sonyliv") ? "SonyLIV"
+                      : !strcmp(section, "ml_zee5") ? "ZEE5" : "Sun NXT";
+    snprintf(ctx->defaultType, sizeof ctx->defaultType, "movie");
+    snprintf(ctx->addonName, sizeof ctx->addonName, "Malayalam · %s", pname);
+    snprintf(url, sizeof url,
+             "https://api.themoviedb.org/3/discover/movie?api_key=%s&with_original_language=ml"
+             "&watch_region=IN&with_watch_providers=%s&with_runtime.gte=60&vote_count.gte=1"
+             "&include_video=false&include_adult=false&sort_by=primary_release_date.desc"
+             "&primary_release_date.lte=%s&page=%d",
+             key, pid, today, page);
   } else if (strcmp(section, "ml_pop") == 0) {
     snprintf(ctx->defaultType, sizeof ctx->defaultType, "movie");
     snprintf(ctx->addonName, sizeof ctx->addonName, "Popular Malayalam");
     snprintf(url, sizeof url,
              "https://api.themoviedb.org/3/discover/movie?api_key=%s&with_original_language=ml"
-             "&include_adult=false&sort_by=popularity.desc&vote_count.gte=5&page=%d",
+             "&with_runtime.gte=60&include_video=false&include_adult=false"
+             "&sort_by=popularity.desc&vote_count.gte=5&page=%d",
              key, page);
   } else if (strcmp(section, "ml_top") == 0) {
     snprintf(ctx->defaultType, sizeof ctx->defaultType, "movie");
     snprintf(ctx->addonName, sizeof ctx->addonName, "Top Rated Malayalam");
     snprintf(url, sizeof url,
              "https://api.themoviedb.org/3/discover/movie?api_key=%s&with_original_language=ml"
-             "&include_adult=false&sort_by=vote_average.desc&vote_count.gte=25&page=%d",
+             "&with_runtime.gte=60&include_video=false&include_adult=false"
+             "&sort_by=vote_average.desc&vote_count.gte=25&page=%d",
              key, page);
   } else if (strcmp(section, "pop_movies") == 0) {
     snprintf(ctx->defaultType, sizeof ctx->defaultType, "movie");

@@ -159,8 +159,31 @@ static void rebuild_filter(void) {
   targetScrollY = 0.0f;
 }
 
+static const char *const ML_PILL_LABELS[] = {
+  "New OTT", "2026", "2025", "Prime", "Netflix", "Hotstar", "ManoramaMAX", "SonyLIV", "ZEE5", "Sun NXT", "Popular", "Top Rated"
+};
+static const char *const ML_PILL_SECTIONS[] = {
+  "ml_new", "ml_2026", "ml_2025", "ml_prime", "ml_netflix", "ml_hotstar", "ml_manorama", "ml_sonyliv", "ml_zee5", "ml_sunnxt", "ml_pop", "ml_top"
+};
+#define ML_PILL_COUNT 12
+
+static int is_ml_catalog(void) {
+  return curParams.kind == BROWSE_CATALOG && strncmp(curParams.section, "ml_", 3) == 0;
+}
+
 static void build_pills(void) {
   npills = 0;
+  if (is_ml_catalog()) {
+    activePill = 0;
+    for (int i = 0; i < ML_PILL_COUNT; i++) {
+      snprintf(pills[npills++], 128, "%s", ML_PILL_LABELS[i]);
+      if (strcmp(curParams.section, ML_PILL_SECTIONS[i]) == 0) activePill = i;
+    }
+    focusPill = activePill;
+    inPills = 0;
+    rebuild_filter();
+    return;
+  }
   snprintf(pills[npills++], 128, "All (%d)", curList.count);
   for (int i = 0; i < curList.count && npills < MAX_PILLS; i++) {
     const char *c = curList.items[i].category;
@@ -477,6 +500,20 @@ static int browser_key(int k) {
       return 1;
     }
     if (k == K_OK) {
+      if (is_ml_catalog() && focusPill >= 0 && focusPill < ML_PILL_COUNT) {
+        activePill = focusPill;
+        snprintf(curParams.section, sizeof curParams.section, "%s", ML_PILL_SECTIONS[focusPill]);
+        browseGen++;
+        otv_itemlist_free(&curList);
+        free(filtered); filtered = NULL; nfiltered = 0;
+        errMsg[0] = 0;
+        loading = 1;
+        catSkip = 0; catMoreLoading = 0; catDone = 0;
+        scrollY = 0.0f; targetScrollY = 0.0f; focusIdx = 0;
+        catalog_fetch(curParams.section, 0, NULL, on_list_loaded, (void *)(uintptr_t)browseGen);
+        sound_play(SND_FILTER);
+        return 1;
+      }
       activePill = focusPill;
       rebuild_filter();
       sound_play(SND_FILTER);

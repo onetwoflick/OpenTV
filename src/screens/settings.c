@@ -36,7 +36,7 @@ static const char *CAT_NAMES[CAT_COUNT] = {
   "Playback & Video",
   "Subtitles & Audio",
   "Interface & Display",
-  "Sources & Streams",
+  "Catalogs & Addons",
   "Account & Sync",
   "Storage & About"
 };
@@ -45,17 +45,53 @@ static const char *CAT_DESCS[CAT_COUNT] = {
   "Engine, buffering, recovery, and episode continuity",
   "Caption appearance, placement, and live visual preview",
   "Home hero banner, poster badges, and motion polish",
-  "Aspect ratio defaults, stream tags, and search preloading",
+  "Built-in catalogs, synced addon master/row toggles, and stream defaults",
   "Xtream IPTV, Stremio login/addon sync, and phone companion",
   "Image cache controls, version info, and software updates"
 };
+
+/* Flattened Catalog Manager entries for Settings > Catalogs & Addons */
+typedef struct {
+  int  isMaster;   /* 1 = addon master toggle, 0 = individual catalog row */
+  int  addonIdx;   /* index into stremio_addon_get() */
+  int  catIdx;     /* index into stremio_catalog_get() */
+} CatMgrRow;
+
+#define CAT_MGR_MAX 64
+static CatMgrRow cmRows[CAT_MGR_MAX];
+static int       cmCount = 0;
+static int       srcScroll = 0;
+
+static void rebuild_cat_mgr(void) {
+  stremio_init();
+  cmCount = 0;
+  int na = stremio_addon_count();
+  for (int a = 0; a < na && cmCount < CAT_MGR_MAX; a++) {
+    if (stremio_addon_cat_count(a) <= 0) continue;
+    const StremioAddon *ad = stremio_addon_get(a);
+    if (!ad) continue;
+    cmRows[cmCount].isMaster = 1;
+    cmRows[cmCount].addonIdx = a;
+    cmRows[cmCount].catIdx = -1;
+    cmCount++;
+    int nc = stremio_catalog_count();
+    for (int c = 0; c < nc && cmCount < CAT_MGR_MAX; c++) {
+      const StremioCatalog *sc = stremio_catalog_get(c);
+      if (!sc || strcmp(sc->baseUrl, ad->baseUrl) != 0) continue;
+      cmRows[cmCount].isMaster = 0;
+      cmRows[cmCount].addonIdx = a;
+      cmRows[cmCount].catIdx = c;
+      cmCount++;
+    }
+  }
+}
 
 static int cat_row_count(int c) {
   switch (c) {
     case CAT_PLAYBACK:  return 5;
     case CAT_SUBTITLES: return 3;
     case CAT_DISPLAY:   return 4;
-    case CAT_SOURCES:   return 3 + (stremio_catalog_count() < 4 ? stremio_catalog_count() : 4);
+    case CAT_SOURCES:   rebuild_cat_mgr(); return 3 + cmCount;
     case CAT_ACCOUNT:   return 11;
     case CAT_STORAGE:   return 4;
     default:            return 0;
@@ -302,8 +338,13 @@ static void activate_right_row(int c, int r) {
     } else if (r == 2) {
       toggle_on_off("preload_search", "on");
     } else if (r >= 3) {
-      stremio_catalog_toggle(r - 3);
-      sound_play(SND_TOGGLE);
+      rebuild_cat_mgr();
+      int mi = r - 3;
+      if (mi >= 0 && mi < cmCount) {
+        if (cmRows[mi].isMaster) stremio_addon_toggle_all_cats(cmRows[mi].addonIdx);
+        else stremio_catalog_toggle(cmRows[mi].catIdx);
+        sound_play(SND_TOGGLE);
+      }
     }
   } else if (c == CAT_ACCOUNT) {
     if (r <= 2) {
@@ -440,6 +481,7 @@ static int settings_key(int k) {
   if (k == K_UP) {
     if (rowIdx > 0) {
       rowIdx--;
+      if (catIdx == CAT_SOURCES && rowIdx < srcScroll) srcScroll = rowIdx;
       sound_focus();
     }
     return 1;
@@ -447,6 +489,7 @@ static int settings_key(int k) {
   if (k == K_DOWN) {
     if (rowIdx + 1 < maxR) {
       rowIdx++;
+      if (catIdx == CAT_SOURCES && rowIdx >= srcScroll + 7) srcScroll = rowIdx - 6;
       sound_focus();
     }
     return 1;
@@ -649,17 +692,41 @@ static void settings_draw(void) {
     const char *amVal = strcmp(am, "fill") == 0 ? "16:9 Fill" : (strcmp(am, "zoom") == 0 ? "Zoom" : "Auto (PAR)");
     int qualOn = strcmp(store_get("quality_badges", "on"), "on") == 0;
     int preOn  = strcmp(store_get("preload_search", "on"), "on") == 0;
-
-    draw_setting_row(ix, iy0 + 0 * step, iw, "Default Live Aspect", "Aspect scaling mode applied when opening Live TV channels.", 0, 0, amVal, !topNav.active && inRight && rowIdx == 0);
-    draw_setting_row(ix, iy0 + 1 * step, iw, "Show 4K / HDR Badges", "Detect and show resolution / dynamic-range tags on streams.", 1, qualOn, NULL, !topNav.active && inRight && rowIdx == 1);
-    draw_setting_row(ix, iy0 + 2 * step, iw, "Preload Search Pool", "Warm catalog index in the background for instant search results.", 1, preOn, NULL, !topNav.active && inRight && rowIdx == 2);
-    int nsc = stremio_catalog_count() < 4 ? stremio_catalog_count() : 4;
-    for (int i = 0; i < nsc; i++) {
-      const StremioCatalog *sc = stremio_catalog_get(i);
-      if (!sc) continue;
-      char desc[160];
-      snprintf(desc, sizeof desc, "Synced from %s (%s)", sc->addonName, sc->type);
-      draw_setting_row(ix, iy0 + (3 + i) * step, iw, sc->name, desc, 1, sc->enabled, NULL, !topNav.active && inRight && rowIdx == 3 + i);
+    rebuild_cat_mgr();
+    int total = 3 + cmCount;
+    int vis = 7;
+    if (srcScroll > total - vis) srcScroll = total > vis ? total - vis : 0;
+    if (srcScroll < 0) srcScroll = 0;
+    for (int v = 0; v < vis; v++) {
+      int r = srcScroll + v;
+      if (r >= total) break;
+      float ry2 = iy0 + v * 96.0f;
+      int foc = (!topNav.active && inRight && rowIdx == r);
+      if (r == 0) draw_setting_row(ix, ry2, iw, "Default Live Aspect", "Aspect scaling mode applied when opening Live TV channels.", 0, 0, amVal, foc);
+      else if (r == 1) draw_setting_row(ix, ry2, iw, "Show 4K / HDR Badges", "Detect and show resolution / dynamic-range tags on streams.", 1, qualOn, NULL, foc);
+      else if (r == 2) draw_setting_row(ix, ry2, iw, "Preload Search Pool", "Warm catalog index in the background for instant search results.", 1, preOn, NULL, foc);
+      else {
+        const CatMgrRow *mr = &cmRows[r - 3];
+        if (mr->isMaster) {
+          const StremioAddon *ad = stremio_addon_get(mr->addonIdx);
+          if (!ad) continue;
+          char lbl[128], desc[128];
+          snprintf(lbl, sizeof lbl, "%s  (All Catalogs)", ad->name[0] ? ad->name : ad->id);
+          snprintf(desc, sizeof desc, "Master toggle for all %d catalog rows from this addon.", stremio_addon_cat_count(mr->addonIdx));
+          draw_setting_row(ix, ry2, iw, lbl, desc, 1, stremio_addon_any_cat_enabled(mr->addonIdx), NULL, foc);
+        } else {
+          const StremioCatalog *sc = stremio_catalog_get(mr->catIdx);
+          if (!sc) continue;
+          char lbl[128], desc[128];
+          snprintf(lbl, sizeof lbl, "   ·  %s", sc->name);
+          snprintf(desc, sizeof desc, "%s  ·  %s", sc->addonName, sc->type);
+          draw_setting_row(ix, ry2, iw, lbl, desc, 1, sc->enabled, NULL, foc);
+        }
+      }
+    }
+    if (cmCount == 0) {
+      text_draw("Built-in TMDB & Malayalam rows are always on. Sync Stremio addons in Account & Sync to manage addon catalogs.",
+                ix, iy0 + 3 * 96.0f + 16.0f, 16, 500, RGBA(148, 163, 184, 195), 0, iw, ALIGN_LEFT);
     }
   } else if (catIdx == CAT_ACCOUNT) {
     float fs = 64.0f;

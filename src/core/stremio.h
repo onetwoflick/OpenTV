@@ -59,6 +59,9 @@ int  stremio_catalog_count(void);
 int  stremio_enabled_catalog_count(void);
 const StremioCatalog *stremio_catalog_get(int idx);
 void stremio_catalog_toggle(int idx);
+int  stremio_addon_cat_count(int addonIdx);
+int  stremio_addon_any_cat_enabled(int addonIdx);
+void stremio_addon_toggle_all_cats(int addonIdx);
 
 /* URL helper: builds "<baseUrl><path><query>" safely */
 void stremio_build_url(const char *baseUrl, const char *query, const char *path, char *out, size_t cap);

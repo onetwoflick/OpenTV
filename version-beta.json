@@ -4,8 +4,8 @@
   "versionCode": 161,
   "versionName": "3.2.18-beta.23",
   "channel": "beta",
-  "releaseNotes": "Filter out search-only Stremio addon catalogs (matching Stremio Origin isRequired/extraRequired logic); add automatic infinite pagination for TMDB & addon catalogs (prefetches 60 items immediately, loads 2,000+ as you scroll); tighten Malayalam OTT/Popular/Top Rated filters to exclude unreleased, adult, and posterless entries.",
+  "releaseNotes": "Filter out search-only Stremio addon catalogs; infinite pagination (2,000+ movies); upgraded Malayalam OTT filters (watch_region=IN, flatrate|rent|buy, runtime>=60m, vote_count>=2, include_video=false) with quick filter pills (New OTT, 2026, 2025, Prime, Netflix, Hotstar, ManoramaMAX, SonyLIV, ZEE5, Sun NXT); two-level Catalog Manager in Settings > Catalogs & Addons with anti-clutter defaults (third-party catalogs OFF until enabled).",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "4679de2d64e2aaba3f7abae37a1b64c2cbd535fd4da7d4afad0caa1a488b0802"
+  "sha256": "02126577b2040ba1cdf5c810b400a0be30161df846ff29a00ad3325088f5f478"
 }

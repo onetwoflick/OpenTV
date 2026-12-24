@@ -170,7 +170,8 @@ static void parse_addons_array(const cJSON *arr) {
         sc->hasSkip = hasSkip;
         char sk[128];
         cat_store_key(sc, sk, sizeof sk);
-        sc->enabled = (strcmp(store_get(sk, "on"), "off") != 0);
+        /* Anti-clutter default: third-party addon catalogs stay OFF until explicitly enabled by user. */
+        sc->enabled = (strcmp(store_get(sk, "off"), "on") == 0);
         g_nCats++;
       }
     }
@@ -371,6 +372,42 @@ void stremio_catalog_toggle(int idx) {
   char sk[128];
   cat_store_key(&g_cats[idx], sk, sizeof sk);
   store_set(sk, g_cats[idx].enabled ? "on" : "off");
+}
+
+int stremio_addon_cat_count(int addonIdx) {
+  stremio_init();
+  const StremioAddon *a = stremio_addon_get(addonIdx);
+  if (!a) return 0;
+  int n = 0;
+  for (int i = 0; i < g_nCats; i++) {
+    if (strcmp(g_cats[i].baseUrl, a->baseUrl) == 0) n++;
+  }
+  return n;
+}
+
+int stremio_addon_any_cat_enabled(int addonIdx) {
+  stremio_init();
+  const StremioAddon *a = stremio_addon_get(addonIdx);
+  if (!a) return 0;
+  for (int i = 0; i < g_nCats; i++) {
+    if (strcmp(g_cats[i].baseUrl, a->baseUrl) == 0 && g_cats[i].enabled) return 1;
+  }
+  return 0;
+}
+
+void stremio_addon_toggle_all_cats(int addonIdx) {
+  stremio_init();
+  const StremioAddon *a = stremio_addon_get(addonIdx);
+  if (!a) return;
+  int target = stremio_addon_any_cat_enabled(addonIdx) ? 0 : 1;
+  for (int i = 0; i < g_nCats; i++) {
+    if (strcmp(g_cats[i].baseUrl, a->baseUrl) == 0) {
+      g_cats[i].enabled = target;
+      char sk[128];
+      cat_store_key(&g_cats[i], sk, sizeof sk);
+      store_set(sk, target ? "on" : "off");
+    }
+  }
 }
 
 int stremio_addon_matches(const StremioAddon *a, const char *type, const char *id) {

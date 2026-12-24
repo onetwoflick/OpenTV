@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.18-beta.22",
-  "versionCode": 160,
-  "releaseNotes": "Stremio Account Login & Addon Sync (email/password or manual AuthKey), IPTV-independent Discover catalogs (TMDB Trending, Popular, Top Rated, New Malayalam Digital/OTT, Popular Malayalam, plus synced Stremio catalog addons with per-row toggles), and a unified direct-HTTPS Stream Picker feeding Media3 ExoPlayer (no P2P/BitTorrent).",
+  "version": "3.2.18-beta.23",
+  "versionCode": 161,
+  "releaseNotes": "Filter out search-only Stremio addon catalogs (matching Stremio Origin isRequired/extraRequired logic); add automatic infinite pagination for TMDB & addon catalogs (prefetches 60 items immediately, loads 2,000+ as you scroll); tighten Malayalam OTT/Popular/Top Rated filters to exclude unreleased, adult, and posterless entries.",
   "title": "OpenTV Beta"
 }

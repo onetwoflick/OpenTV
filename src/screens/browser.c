@@ -50,6 +50,11 @@ static OtvItemList curList;
 static int loading = 0;
 static char errMsg[256];
 static unsigned browseGen = 0;
+static int catSkip = 0;
+static int catMoreLoading = 0;
+static int catDone = 0;
+
+static void maybe_load_more_catalog(void);
 
 /* Sub-category pills */
 static char pills[MAX_PILLS][128];
@@ -183,6 +188,52 @@ static void on_list_loaded(int ok, const char *err, OtvItemList *list, void *ud)
     return;
   }
   errMsg[0] = 0;
+  int isCatAppend = (curParams.kind == BROWSE_CATALOG && curList.count > 0);
+  if (isCatAppend) {
+    catMoreLoading = 0;
+    if (list->count == 0) {
+      catDone = 1;
+      otv_itemlist_free(list);
+      return;
+    }
+    int added = 0;
+    for (int i = 0; i < list->count; i++) {
+      const OtvItem *src = &list->items[i];
+      int dup = 0;
+      if (src->baseId[0]) {
+        for (int j = 0; j < curList.count; j++) {
+          if (strcmp(curList.items[j].baseId, src->baseId) == 0 &&
+              strcmp(curList.items[j].tvgId, src->tvgId) == 0) { dup = 1; break; }
+        }
+      }
+      if (dup) continue;
+      if (curList.count >= curList.cap) {
+        int newCap = curList.cap > 0 ? curList.cap * 2 : 128;
+        OtvItem *ni = realloc(curList.items, (size_t)newCap * sizeof(OtvItem));
+        if (!ni) break;
+        curList.items = ni;
+        curList.cap = newCap;
+      }
+      curList.items[curList.count++] = *src;
+      added++;
+    }
+    if (added > 0) {
+      pool_add_list(list);
+      snprintf(pills[0], 128, "All (%d)", curList.count);
+      int *nf = realloc(filtered, (size_t)curList.count * sizeof(int));
+      if (nf) {
+        filtered = nf;
+        const char *cat = (activePill > 0 && activePill < npills) ? pills[activePill] : NULL;
+        for (int i = curList.count - added; i < curList.count; i++) {
+          if (!cat || strcmp(curList.items[i].category, cat) == 0) filtered[nfiltered++] = i;
+        }
+      }
+    }
+    otv_itemlist_free(list);
+    /* Eagerly prefetch up to 60 items (3 pages) on open so catalogs feel rich immediately. */
+    if (curList.count < 60 && !catDone && catSkip < 200) maybe_load_more_catalog();
+    return;
+  }
   if (curParams.kind == BROWSE_XTREAM_SERIES && !strcmp(curParams.section, "all") && curList.count > 0) {
     int oldCnt = curList.count;
     int need = oldCnt + list->count;
@@ -219,6 +270,19 @@ static void on_list_loaded(int ok, const char *err, OtvItemList *list, void *ud)
   curList = *list;
   pool_add_list(&curList);
   build_pills();
+  if (curParams.kind == BROWSE_CATALOG) {
+    catMoreLoading = 0;
+    if (curList.count > 0 && curList.count < 60 && !catDone) maybe_load_more_catalog();
+  }
+}
+
+static void maybe_load_more_catalog(void) {
+  if (curParams.kind != BROWSE_CATALOG || loading || catMoreLoading || catDone) return;
+  if (catSkip >= 2000) { catDone = 1; return; }
+  catSkip += 20;
+  catMoreLoading = 1;
+  void *tag = (void *)(uintptr_t)browseGen;
+  catalog_fetch(curParams.section, catSkip, NULL, on_list_loaded, tag);
 }
 
 static void browser_enter(const void *p) {
@@ -241,6 +305,9 @@ static void browser_enter(const void *p) {
   ctxOpen = 0;
   ctxRow = 0;
   ctxTargetIdx = -1;
+  catSkip = 0;
+  catMoreLoading = 0;
+  catDone = 0;
 
   void *tag = (void *)(uintptr_t)browseGen;
   if (curParams.kind == BROWSE_FREE_M3U) {
@@ -435,10 +502,14 @@ static int browser_key(int k) {
       focusIdx += 4;
       ensure_visible(isPoster);
       sound_focus();
+      if (focusIdx >= nfiltered - 16) maybe_load_more_catalog();
     } else if (focusIdx / 4 < (nfiltered - 1) / 4) {
       focusIdx = nfiltered - 1;
       ensure_visible(isPoster);
       sound_focus();
+      maybe_load_more_catalog();
+    } else {
+      maybe_load_more_catalog();
     }
     return 1;
   }

@@ -123,6 +123,35 @@ static void parse_addons_array(const cJSON *arr) {
         const cJSON *cty = cJSON_GetObjectItem(c, "type");
         const cJSON *cnm = cJSON_GetObjectItem(c, "name");
         if (!cJSON_IsString(cid) || !*cid->valuestring || !cJSON_IsString(cty) || !*cty->valuestring) continue;
+        /* Skip catalogs that require search or any other extra parameter (matches Stremio Origin addons.c). */
+        int isSearchOnly = 0;
+        int hasSearch = 0, hasSkip = 0;
+        const cJSON *extra = cJSON_GetObjectItem(c, "extra");
+        if (cJSON_IsArray(extra)) {
+          const cJSON *ex;
+          cJSON_ArrayForEach(ex, extra) {
+            const cJSON *en = cJSON_GetObjectItem(ex, "name");
+            const cJSON *rq = cJSON_GetObjectItem(ex, "isRequired");
+            if (!cJSON_IsString(en)) continue;
+            if (cJSON_IsTrue(rq)) { isSearchOnly = 1; break; }
+            if (strcmp(en->valuestring, "search") == 0) hasSearch = 1;
+            if (strcmp(en->valuestring, "skip") == 0) hasSkip = 1;
+          }
+        }
+        /* Legacy manifest form: extraRequired[] / extraSupported[] */
+        const cJSON *erq = cJSON_GetObjectItem(c, "extraRequired");
+        if (cJSON_IsArray(erq) && cJSON_GetArraySize(erq) > 0) isSearchOnly = 1;
+        const cJSON *esup = cJSON_GetObjectItem(c, "extraSupported");
+        if (cJSON_IsArray(esup)) {
+          const cJSON *ex;
+          cJSON_ArrayForEach(ex, esup) {
+            if (!cJSON_IsString(ex)) continue;
+            if (strcmp(ex->valuestring, "search") == 0) hasSearch = 1;
+            if (strcmp(ex->valuestring, "skip") == 0) hasSkip = 1;
+          }
+        }
+        if (isSearchOnly) continue;
+
         /* Skip duplicate type+id catalogs */
         int dup = 0;
         for (int k = 0; k < g_nCats; k++) {
@@ -137,16 +166,8 @@ static void parse_addons_array(const cJSON *arr) {
         snprintf(sc->baseUrl, sizeof sc->baseUrl, "%s", a->baseUrl);
         snprintf(sc->query, sizeof sc->query, "%s", a->query);
         snprintf(sc->addonName, sizeof sc->addonName, "%s", a->name[0] ? a->name : a->id);
-        const cJSON *extra = cJSON_GetObjectItem(c, "extra");
-        if (cJSON_IsArray(extra)) {
-          const cJSON *ex;
-          cJSON_ArrayForEach(ex, extra) {
-            const cJSON *en = cJSON_GetObjectItem(ex, "name");
-            if (!cJSON_IsString(en)) continue;
-            if (strcmp(en->valuestring, "search") == 0) sc->hasSearch = 1;
-            if (strcmp(en->valuestring, "skip") == 0) sc->hasSkip = 1;
-          }
-        }
+        sc->hasSearch = hasSearch;
+        sc->hasSkip = hasSkip;
         char sk[128];
         cat_store_key(sc, sk, sizeof sk);
         sc->enabled = (strcmp(store_get(sk, "on"), "off") != 0);

@@ -28,8 +28,9 @@ static const HomeCard DISCOVER_CARDS[] = {
   { "POPULAR MOVIES", "Mainstream Hollywood & Global Hits", "pop_movies", RGB(37, 99, 235), RGB(23, 37, 84) },
   { "POPULAR TV SERIES", "Top Shows & Seasons (No IPTV Needed)", "pop_series", RGB(124, 58, 237), RGB(46, 16, 101) },
   { "TOP RATED MOVIES", "Highest Rated Films of All Time", "top_movies", RGB(217, 119, 6), RGB(120, 53, 15) },
-  { "NEW MALAYALAM (OTT)", "Digital Releases Ready for Debrid", "ml_new", RGB(225, 29, 72), RGB(136, 19, 55) },
-  { "POPULAR MALAYALAM", "Trending Malayalam Cinema (TMDB)", "ml_pop", RGB(13, 148, 136), RGB(17, 94, 89) }
+  { "NEW MALAYALAM (OTT)", "Released Digital/OTT Movies Only", "ml_new", RGB(225, 29, 72), RGB(136, 19, 55) },
+  { "POPULAR MALAYALAM", "Trending Malayalam Cinema (TMDB)", "ml_pop", RGB(13, 148, 136), RGB(17, 94, 89) },
+  { "TOP RATED MALAYALAM", "Highest Rated Malayalam Classics", "ml_top", RGB(234, 88, 12), RGB(154, 52, 18) }
 };
 
 static int discover_count(void) {

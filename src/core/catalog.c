@@ -56,6 +56,7 @@ typedef struct {
   char          baseUrl[384];
   char          query[192];
   char          defaultType[24];
+  char          today[16];
   CatalogListCb cb;
   void         *ud;
 } CatCtx;
@@ -80,9 +81,16 @@ static void on_tmdb_list(int st, const unsigned char *body, size_t len, void *ud
       const char *title = cJSON_IsString(ti) ? ti->valuestring : (cJSON_IsString(nm) ? nm->valuestring : "");
       if (!cJSON_IsNumber(id) || !*title) continue;
 
+      const cJSON *adult = cJSON_GetObjectItem(el, "adult");
+      if (cJSON_IsTrue(adult)) continue;
+      const cJSON *pp = cJSON_GetObjectItem(el, "poster_path");
+      if (!cJSON_IsString(pp) || pp->valuestring[0] != '/') continue; /* skip unreleased/posterless stubs */
       const cJSON *mt = cJSON_GetObjectItem(el, "media_type");
       const char *type = cJSON_IsString(mt) ? mt->valuestring : ctx->defaultType;
       int isSer = (strcasecmp(type, "tv") == 0 || strcasecmp(type, "series") == 0);
+      const cJSON *rd = cJSON_GetObjectItem(el, isSer ? "first_air_date" : "release_date");
+      if (ctx->today[0] && cJSON_IsString(rd) && strlen(rd->valuestring) >= 10 &&
+          strncmp(rd->valuestring, ctx->today, 10) > 0) continue; /* skip future/unreleased dates */
 
       OtvItem it;
       memset(&it, 0, sizeof it);
@@ -96,11 +104,7 @@ static void on_tmdb_list(int st, const unsigned char *body, size_t len, void *ud
       if (isSer) it.seriesId = (long)id->valuedouble;
       else it.streamId = (long)id->valuedouble;
 
-      const cJSON *pp = cJSON_GetObjectItem(el, "poster_path");
-      if (cJSON_IsString(pp) && pp->valuestring[0] == '/') {
-        snprintf(it.logo, sizeof it.logo, TMDB_IMG_W500 "%s", pp->valuestring);
-      }
-      const cJSON *rd = cJSON_GetObjectItem(el, isSer ? "first_air_date" : "release_date");
+      snprintf(it.logo, sizeof it.logo, TMDB_IMG_W500 "%s", pp->valuestring);
       if (cJSON_IsString(rd) && strlen(rd->valuestring) >= 4) {
         snprintf(it.releaseDate, sizeof it.releaseDate, "%.4s", rd->valuestring);
       }
@@ -220,21 +224,30 @@ void catalog_fetch(const char *section, int skip, const char *searchQuery, Catal
   int page = (skip / 20) + 1;
   char url[640];
   CatCtx *ctx = calloc(1, sizeof *ctx);
+  snprintf(ctx->today, sizeof ctx->today, "%s", today);
   ctx->cb = cb; ctx->ud = ud;
 
   if (strcmp(section, "ml_new") == 0) {
     snprintf(ctx->defaultType, sizeof ctx->defaultType, "movie");
-    snprintf(ctx->addonName, sizeof ctx->addonName, "New Malayalam (Digital)");
+    snprintf(ctx->addonName, sizeof ctx->addonName, "New Malayalam (OTT)");
     snprintf(url, sizeof url,
              "https://api.themoviedb.org/3/discover/movie?api_key=%s&with_original_language=ml"
-             "&sort_by=primary_release_date.desc&primary_release_date.lte=%s&with_release_type=4&page=%d",
+             "&include_adult=false&sort_by=primary_release_date.desc&primary_release_date.lte=%s"
+             "&with_release_type=4%%7C5%%7C6&vote_count.gte=1&page=%d",
              key, today, page);
   } else if (strcmp(section, "ml_pop") == 0) {
     snprintf(ctx->defaultType, sizeof ctx->defaultType, "movie");
     snprintf(ctx->addonName, sizeof ctx->addonName, "Popular Malayalam");
     snprintf(url, sizeof url,
              "https://api.themoviedb.org/3/discover/movie?api_key=%s&with_original_language=ml"
-             "&sort_by=popularity.desc&page=%d",
+             "&include_adult=false&sort_by=popularity.desc&vote_count.gte=5&page=%d",
+             key, page);
+  } else if (strcmp(section, "ml_top") == 0) {
+    snprintf(ctx->defaultType, sizeof ctx->defaultType, "movie");
+    snprintf(ctx->addonName, sizeof ctx->addonName, "Top Rated Malayalam");
+    snprintf(url, sizeof url,
+             "https://api.themoviedb.org/3/discover/movie?api_key=%s&with_original_language=ml"
+             "&include_adult=false&sort_by=vote_average.desc&vote_count.gte=25&page=%d",
              key, page);
   } else if (strcmp(section, "pop_movies") == 0) {
     snprintf(ctx->defaultType, sizeof ctx->defaultType, "movie");

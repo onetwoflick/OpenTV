@@ -57,6 +57,7 @@ typedef struct {
   char          query[192];
   char          defaultType[24];
   char          today[16];
+  int           requireDate;
   CatalogListCb cb;
   void         *ud;
 } CatCtx;
@@ -89,6 +90,7 @@ static void on_tmdb_list(int st, const unsigned char *body, size_t len, void *ud
       const char *type = cJSON_IsString(mt) ? mt->valuestring : ctx->defaultType;
       int isSer = (strcasecmp(type, "tv") == 0 || strcasecmp(type, "series") == 0);
       const cJSON *rd = cJSON_GetObjectItem(el, isSer ? "first_air_date" : "release_date");
+      if (ctx->requireDate && (!cJSON_IsString(rd) || strlen(rd->valuestring) < 4)) continue; /* skip undated stubs on date-sorted sections */
       if (ctx->today[0] && cJSON_IsString(rd) && strlen(rd->valuestring) >= 10 &&
           strncmp(rd->valuestring, ctx->today, 10) > 0) continue; /* skip future/unreleased dates */
 
@@ -184,7 +186,12 @@ void catalog_fetch(const char *section, int skip, const char *searchQuery, Catal
     int idx = atoi(section + 8);
     const StremioCatalog *sc = stremio_catalog_get(idx);
     if (!sc) {
-      if (cb) cb(0, "Catalog addon not found", NULL, ud);
+      if (cb) cb(0, "SYNCING", NULL, ud);
+      return;
+    }
+    if (skip > 0 && !sc->hasSkip && !(searchQuery && *searchQuery)) {
+      OtvItemList empty = {0};
+      if (cb) cb(1, NULL, &empty, ud);
       return;
     }
     char path[384];
@@ -220,6 +227,12 @@ void catalog_fetch(const char *section, int skip, const char *searchQuery, Catal
   localtime_r(&now, &tmv);
   char today[16];
   snprintf(today, sizeof today, "%04d-%02d-%02d", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday);
+  int yAgo = tmv.tm_year + 1899;
+  int mAgo = tmv.tm_mon + 1;
+  int dAgo = tmv.tm_mday;
+  if (mAgo == 2 && dAgo == 29) dAgo = 28;
+  char yearAgo[16];
+  snprintf(yearAgo, sizeof yearAgo, "%04d-%02d-%02d", yAgo, mAgo, dAgo);
 
   int page = (skip / 20) + 1;
   char url[640];
@@ -228,22 +241,23 @@ void catalog_fetch(const char *section, int skip, const char *searchQuery, Catal
   ctx->cb = cb; ctx->ud = ud;
 
   if (strcmp(section, "ml_new") == 0) {
+    ctx->requireDate = 1;
     snprintf(ctx->defaultType, sizeof ctx->defaultType, "movie");
     snprintf(ctx->addonName, sizeof ctx->addonName, "New Malayalam (OTT)");
     snprintf(url, sizeof url,
              "https://api.themoviedb.org/3/discover/movie?api_key=%s&with_original_language=ml"
-             "&watch_region=IN&with_watch_monetization_types=flatrate%%7Crent%%7Cbuy"
-             "&with_runtime.gte=60&vote_count.gte=2&include_video=false&include_adult=false"
-             "&sort_by=primary_release_date.desc&primary_release_date.lte=%s&page=%d",
-             key, today, page);
+             "&with_runtime.gte=60&include_video=false&include_adult=false"
+             "&sort_by=primary_release_date.desc&primary_release_date.gte=%s"
+             "&primary_release_date.lte=%s&with_release_type=4%%7C3&page=%d",
+             key, yearAgo, today, page);
   } else if (strcmp(section, "ml_2026") == 0 || strcmp(section, "ml_2025") == 0) {
     const char *yr = (section[6] == '6') ? "2026" : "2025";
+    ctx->requireDate = 1;
     snprintf(ctx->defaultType, sizeof ctx->defaultType, "movie");
     snprintf(ctx->addonName, sizeof ctx->addonName, "Malayalam %s", yr);
     snprintf(url, sizeof url,
              "https://api.themoviedb.org/3/discover/movie?api_key=%s&with_original_language=ml"
-             "&primary_release_year=%s&watch_region=IN&with_watch_monetization_types=flatrate%%7Crent%%7Cbuy"
-             "&with_runtime.gte=60&vote_count.gte=2&include_video=false&include_adult=false"
+             "&primary_release_year=%s&with_runtime.gte=60&include_video=false&include_adult=false"
              "&sort_by=primary_release_date.desc&primary_release_date.lte=%s&page=%d",
              key, yr, today, page);
   } else if (strcmp(section, "ml_prime") == 0 || strcmp(section, "ml_netflix") == 0 ||
@@ -262,13 +276,14 @@ void catalog_fetch(const char *section, int skip, const char *searchQuery, Catal
                       : !strcmp(section, "ml_manorama") ? "ManoramaMAX"
                       : !strcmp(section, "ml_sonyliv") ? "SonyLIV"
                       : !strcmp(section, "ml_zee5") ? "ZEE5" : "Sun NXT";
+    ctx->requireDate = 1;
     snprintf(ctx->defaultType, sizeof ctx->defaultType, "movie");
     snprintf(ctx->addonName, sizeof ctx->addonName, "Malayalam · %s", pname);
     snprintf(url, sizeof url,
              "https://api.themoviedb.org/3/discover/movie?api_key=%s&with_original_language=ml"
-             "&watch_region=IN&with_watch_providers=%s&with_runtime.gte=60&vote_count.gte=1"
-             "&include_video=false&include_adult=false&sort_by=primary_release_date.desc"
-             "&primary_release_date.lte=%s&page=%d",
+             "&watch_region=IN&with_watch_providers=%s&with_watch_monetization_types=flatrate%%7Cfree%%7Cads"
+             "&with_runtime.gte=60&include_video=false&include_adult=false"
+             "&sort_by=primary_release_date.desc&primary_release_date.lte=%s&page=%d",
              key, pid, today, page);
   } else if (strcmp(section, "ml_pop") == 0) {
     snprintf(ctx->defaultType, sizeof ctx->defaultType, "movie");

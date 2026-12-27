@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 161,
-  "versionName": "3.2.18-beta.23",
+  "versionCode": 162,
+  "versionName": "3.2.18-beta.24",
   "channel": "beta",
-  "releaseNotes": "Filter out search-only Stremio addon catalogs; infinite pagination (2,000+ movies); upgraded Malayalam OTT filters (watch_region=IN, flatrate|rent|buy, runtime>=60m, vote_count>=2, include_video=false) with quick filter pills (New OTT, 2026, 2025, Prime, Netflix, Hotstar, ManoramaMAX, SonyLIV, ZEE5, Sun NXT); two-level Catalog Manager in Settings > Catalogs & Addons with anti-clutter defaults (third-party catalogs OFF until enabled).",
+  "releaseNotes": "Fix Malayalam OTT filter pills (server-side TMDB queries no longer filtered locally or overwritten on pagination); smooth horizontally scrollable pill bar with steady inline loading; updated newest-first Malayalam discovery (last 12 months theatrical/digital, undated stubs excluded, 0-vote OTT drops shown); automatic retry for Stremio catalogs during startup sync; stop pagination when addon lacks skip; subtle year badges on poster cards.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "02126577b2040ba1cdf5c810b400a0be30161df846ff29a00ad3325088f5f478"
+  "sha256": "01f41b1ed13f8210e628a831325e385752685b5e968e9364a22c29ea0bac3842"
 }

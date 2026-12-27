@@ -53,6 +53,9 @@ static unsigned browseGen = 0;
 static int catSkip = 0;
 static int catMoreLoading = 0;
 static int catDone = 0;
+static int catRetryActive = 0;
+static float catRetryTimer = 0.0f;
+static float catRetryElapsed = 0.0f;
 
 static void maybe_load_more_catalog(void);
 
@@ -62,6 +65,8 @@ static int npills = 0;
 static int activePill = 0;
 static int focusPill = 0;
 static int inPills = 0;
+static float pillScrollX = 0.0f;
+static float targetPillScrollX = 0.0f;
 
 /* Filtered indices into curList.items */
 static int *filtered = NULL;
@@ -140,6 +145,8 @@ void browser_preload_search_pool(void) {
   xtream_fetch_live("live-nba", on_preload_loaded, NULL);
 }
 
+static int is_ml_catalog(void);
+
 static void rebuild_filter(void) {
   free(filtered);
   filtered = NULL;
@@ -148,7 +155,7 @@ static void rebuild_filter(void) {
   filtered = malloc((size_t)curList.count * sizeof(int));
   if (!filtered) return;
 
-  const char *cat = (activePill > 0 && activePill < npills) ? pills[activePill] : NULL;
+  const char *cat = (!is_ml_catalog() && activePill > 0 && activePill < npills) ? pills[activePill] : NULL;
   for (int i = 0; i < curList.count; i++) {
     if (!cat || strcmp(curList.items[i].category, cat) == 0) {
       filtered[nfiltered++] = i;
@@ -180,7 +187,6 @@ static void build_pills(void) {
       if (strcmp(curParams.section, ML_PILL_SECTIONS[i]) == 0) activePill = i;
     }
     focusPill = activePill;
-    inPills = 0;
     rebuild_filter();
     return;
   }
@@ -207,9 +213,26 @@ static void on_list_loaded(int ok, const char *err, OtvItemList *list, void *ud)
   }
   loading = 0;
   if (!ok || !list) {
+    if (curParams.kind == BROWSE_CATALOG && strncmp(curParams.section, "stremio:", 8) == 0 &&
+        err && strcmp(err, "SYNCING") == 0) {
+      if (catRetryElapsed < 8.0f) {
+        loading = 1;
+        catRetryActive = 1;
+        catRetryTimer = 0.5f;
+        errMsg[0] = 0;
+        return;
+      }
+      catRetryActive = 0;
+      snprintf(errMsg, sizeof errMsg, "Catalog addon not found");
+      return;
+    }
+    catRetryActive = 0;
     snprintf(errMsg, sizeof errMsg, "%s", (err && *err) ? err : "Failed to load list");
     return;
   }
+  catRetryActive = 0;
+  catRetryTimer = 0.0f;
+  catRetryElapsed = 0.0f;
   errMsg[0] = 0;
   int isCatAppend = (curParams.kind == BROWSE_CATALOG && curList.count > 0);
   if (isCatAppend) {
@@ -242,11 +265,11 @@ static void on_list_loaded(int ok, const char *err, OtvItemList *list, void *ud)
     }
     if (added > 0) {
       pool_add_list(list);
-      snprintf(pills[0], 128, "All (%d)", curList.count);
+      if (!is_ml_catalog()) snprintf(pills[0], 128, "All (%d)", curList.count);
       int *nf = realloc(filtered, (size_t)curList.count * sizeof(int));
       if (nf) {
         filtered = nf;
-        const char *cat = (activePill > 0 && activePill < npills) ? pills[activePill] : NULL;
+        const char *cat = (!is_ml_catalog() && activePill > 0 && activePill < npills) ? pills[activePill] : NULL;
         for (int i = curList.count - added; i < curList.count; i++) {
           if (!cat || strcmp(curList.items[i].category, cat) == 0) filtered[nfiltered++] = i;
         }
@@ -320,6 +343,7 @@ static void browser_enter(const void *p) {
   filtered = NULL;
   nfiltered = 0;
   npills = 0;
+  inPills = 0;
   errMsg[0] = 0;
   loading = 1;
   scrollY = 0.0f;
@@ -331,6 +355,11 @@ static void browser_enter(const void *p) {
   catSkip = 0;
   catMoreLoading = 0;
   catDone = 0;
+  catRetryActive = 0;
+  catRetryTimer = 0.0f;
+  catRetryElapsed = 0.0f;
+  pillScrollX = 0.0f;
+  targetPillScrollX = 0.0f;
 
   void *tag = (void *)(uintptr_t)browseGen;
   if (curParams.kind == BROWSE_FREE_M3U) {
@@ -582,6 +611,21 @@ static int browser_key(int k) {
 
 static void browser_tick(float dt) {
   scrollY += (targetScrollY - scrollY) * clampf(dt * 12.0f, 0.0f, 1.0f);
+  pillScrollX += (targetPillScrollX - pillScrollX) * clampf(dt * 12.0f, 0.0f, 1.0f);
+  if (catRetryActive) {
+    catRetryElapsed += dt;
+    catRetryTimer -= dt;
+    if (catRetryTimer <= 0.0f) {
+      catRetryTimer = 0.5f;
+      if (catRetryElapsed >= 8.0f) {
+        catRetryActive = 0;
+        loading = 0;
+        snprintf(errMsg, sizeof errMsg, "Catalog addon not found");
+      } else {
+        catalog_fetch(curParams.section, 0, NULL, on_list_loaded, (void *)(uintptr_t)browseGen);
+      }
+    }
+  }
 }
 
 static void browser_draw(void) {
@@ -589,8 +633,10 @@ static void browser_draw(void) {
   gfx_rect(0, 0, SB_W, SB_H, CANVAS_BG);
 
   if (loading) {
-    const char *msg = (curParams.kind == BROWSE_XTREAM_SERIES) ? "Fetching series..."
+    const char *msg = catRetryActive ? "Syncing catalogs..."
+      : (curParams.kind == BROWSE_XTREAM_SERIES) ? "Fetching series..."
       : (curParams.kind == BROWSE_XTREAM_VOD) ? "Fetching movies..."
+      : (curParams.kind == BROWSE_CATALOG) ? "Fetching catalog..."
       : "Fetching channels...";
     text_draw(msg, 104.0f + (SB_W - 104.0f) * 0.5f, SB_H * 0.5f, 28, 600, RGBA(203, 213, 225, 220), 0, 0, ALIGN_CENTER);
   } else if (errMsg[0]) {
@@ -678,6 +724,17 @@ static void browser_draw(void) {
               text_draw(bTxt, bx + btw * 0.5f, by + 5.0f, 15, 800, bcol, 0, 0, ALIGN_CENTER);
             }
           }
+          if (isdigit((unsigned char)it->releaseDate[0]) && isdigit((unsigned char)it->releaseDate[1]) &&
+              isdigit((unsigned char)it->releaseDate[2]) && isdigit((unsigned char)it->releaseDate[3])) {
+            char yrTxt[8];
+            snprintf(yrTxt, sizeof yrTxt, "%.4s", it->releaseDate);
+            float ytw = text_width(yrTxt, 14, 800, 0) + 16.0f;
+            float yx = x + 10.0f;
+            float yy = y + imgH - 36.0f;
+            gfx_rrect(yx, yy, ytw, 26.0f, 7.0f, RGBA(10, 14, 24, 210));
+            gfx_ring(yx, yy, ytw, 26.0f, 7.0f, 1.0f, RGBA(148, 163, 184, 70));
+            text_draw(yrTxt, yx + ytw * 0.5f, yy + 4.0f, 14, 800, RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
+          }
           char disp[256];
           strip_card_year(it->title, disp, sizeof disp);
           text_draw_wrapped(disp, x + cw * 0.5f, y + imgH + 14.0f, cw - 8.0f, 2, 26, 700,
@@ -745,36 +802,62 @@ static void browser_draw(void) {
   else snprintf(cntStr, sizeof cntStr, "%d items", nfiltered);
   text_draw(cntStr, SB_W - 58.0f, 54.0f, 22, 700, FOCUS_CYAN, 0, 0, ALIGN_RIGHT);
 
-  /* Sub-category pills (clean, prefix-free, easy to read) */
+  /* Sub-category pills (clean, horizontally scrollable, prefix-free) */
   if (npills > 0) {
-    float px = 110.0f;
+    float viewX0 = 110.0f;
+    float viewX1 = SB_W - 58.0f;
+    float viewW = viewX1 - viewX0;
     float py = 112.0f;
+
+    float pillX[MAX_PILLS];
+    float pillW[MAX_PILLS];
+    char pillLbl[MAX_PILLS][128];
+    float totalW = 0.0f;
     for (int i = 0; i < npills; i++) {
-      char lbl[128];
-      if (i == 0) snprintf(lbl, sizeof lbl, "%s", pills[i]);
-      else format_pill_label(pills[i], lbl, sizeof lbl);
-      float tw = text_width(lbl, 21, 700, 0);
-      float pw = tw + 40.0f;
-      if (px + pw > SB_W - 58.0f) break;
+      if (i == 0 || is_ml_catalog()) snprintf(pillLbl[i], sizeof pillLbl[i], "%s", pills[i]);
+      else format_pill_label(pills[i], pillLbl[i], sizeof pillLbl[i]);
+      float pw = text_width(pillLbl[i], 21, 700, 0) + 40.0f;
+      pillX[i] = totalW;
+      pillW[i] = pw;
+      totalW += pw + 14.0f;
+    }
+    if (totalW > 14.0f) totalW -= 14.0f;
+
+    int trackIdx = inPills ? focusPill : activePill;
+    if (trackIdx < 0) trackIdx = 0;
+    if (trackIdx >= npills) trackIdx = npills - 1;
+    float maxScroll = totalW > viewW ? (totalW - viewW + 12.0f) : 0.0f;
+    float want = pillX[trackIdx] + pillW[trackIdx] * 0.5f - viewW * 0.5f;
+    if (want < 0.0f) want = 0.0f;
+    if (want > maxScroll) want = maxScroll;
+    targetPillScrollX = want;
+
+    gfx_clip_push(viewX0 - 8.0f, py - 10.0f, viewW + 16.0f, 68.0f);
+    gfx_offset_push(-pillScrollX, 0.0f);
+    for (int i = 0; i < npills; i++) {
+      float px = viewX0 + pillX[i];
+      float pw = pillW[i];
+      if (px + pw - pillScrollX < viewX0 - 20.0f || px - pillScrollX > viewX1 + 20.0f) continue;
       int isAct = (i == activePill);
       int isFoc = (inPills && !topNav.active && focusPill == i);
       if (isFoc) {
         gfx_scale_push(1.06f, 1.06f, px + pw * 0.5f, py + 23.0f);
         gfx_rrect(px, py, pw, 46.0f, 23.0f, FOCUS_CYAN);
         draw_focus_frame(px, py, pw, 46.0f, 23.0f);
-        text_draw(lbl, px + pw * 0.5f, py + 11.0f, 21, 800, RGB(8, 12, 20), 0, 0, ALIGN_CENTER);
+        text_draw(pillLbl[i], px + pw * 0.5f, py + 11.0f, 21, 800, RGB(8, 12, 20), 0, 0, ALIGN_CENTER);
         gfx_scale_pop();
       } else if (isAct) {
         gfx_rrect(px, py, pw, 46.0f, 23.0f, RGBA(0, 229, 255, 44));
         gfx_ring(px, py, pw, 46.0f, 23.0f, 1.8f, FOCUS_CYAN);
-        text_draw(lbl, px + pw * 0.5f, py + 11.0f, 21, 700, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
+        text_draw(pillLbl[i], px + pw * 0.5f, py + 11.0f, 21, 700, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
       } else {
         gfx_rrect(px, py, pw, 46.0f, 23.0f, RGB(24, 32, 48));
         gfx_ring(px, py, pw, 46.0f, 23.0f, 1.0f, RGBA(148, 163, 184, 55));
-        text_draw(lbl, px + pw * 0.5f, py + 11.0f, 21, 600, RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
+        text_draw(pillLbl[i], px + pw * 0.5f, py + 11.0f, 21, 600, RGB(226, 232, 240), 0, 0, ALIGN_CENTER);
       }
-      px += pw + 14.0f;
     }
+    gfx_offset_pop();
+    gfx_clip_pop();
   }
 
   /* Long-press Context Menu Modal */

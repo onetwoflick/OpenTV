@@ -534,3 +534,201 @@ void catalog_fetch_meta(const char *baseUrl, const char *query, const char *type
   mc->cb = cb; mc->ud = ud;
   net_get_timeout(url, 12000, on_meta_resp, mc);
 }
+
+/* ---------- Search helpers (TMDB multi + enabled Stremio search catalogs) ---------- */
+
+static int cat_ci_has(const char *hay, const char *ndl) {
+  if (!hay || !ndl || !*ndl) return 0;
+  size_t nl = strlen(ndl);
+  for (const char *p = hay; *p; p++) {
+    if (strncasecmp(p, ndl, nl) == 0) return 1;
+  }
+  return 0;
+}
+
+static int catalog_is_notice(const char *id, const char *name) {
+  static const char *const ID_BAD[] = { "error", "unavailable", "notice", "placeholder", "failed" };
+  static const char *const NM_BAD[] = { "unavailable", "error", "failed", "api key", "not configured", "try again" };
+  static const char *const GOOD_PFX[] = { "tt", "tmdb:", "tvdb:", "kitsu:", "mal:", "anilist:", "anidb:", "imdb" };
+  if (id) {
+    for (int i = 0; i < 5; i++) {
+      if (cat_ci_has(id, ID_BAD[i])) return 1;
+    }
+    for (int i = 0; i < 8; i++) {
+      size_t pl = strlen(GOOD_PFX[i]);
+      if (strncasecmp(id, GOOD_PFX[i], pl) == 0 &&
+          (i > 0 || (id[2] >= '0' && id[2] <= '9'))) return 0;
+    }
+  }
+  if (name) {
+    for (int i = 0; i < 6; i++) {
+      if (cat_ci_has(name, NM_BAD[i])) return 1;
+    }
+  }
+  return 0;
+}
+
+static void on_tmdb_multi(int st, const unsigned char *body, size_t len, void *ud) {
+  (void)len;
+  CatCtx *ctx = ud;
+  OtvItemList out = {0};
+  if (st < 200 || st >= 300 || !body) {
+    if (ctx->cb) ctx->cb(0, "TMDB search failed", NULL, ctx->ud);
+    free(ctx);
+    return;
+  }
+  cJSON *j = net_json(body);
+  const cJSON *res = j ? cJSON_GetObjectItem(j, "results") : NULL;
+  if (cJSON_IsArray(res)) {
+    const cJSON *el;
+    cJSON_ArrayForEach(el, res) {
+      const cJSON *mt = cJSON_GetObjectItem(el, "media_type");
+      const char *type = cJSON_IsString(mt) ? mt->valuestring : "";
+      if (strcasecmp(type, "movie") != 0 && strcasecmp(type, "tv") != 0) continue;
+      const cJSON *adult = cJSON_GetObjectItem(el, "adult");
+      if (cJSON_IsTrue(adult)) continue;
+      const cJSON *id = cJSON_GetObjectItem(el, "id");
+      const cJSON *ti = cJSON_GetObjectItem(el, "title");
+      const cJSON *nm = cJSON_GetObjectItem(el, "name");
+      const char *title = cJSON_IsString(ti) ? ti->valuestring : (cJSON_IsString(nm) ? nm->valuestring : "");
+      if (!cJSON_IsNumber(id) || !*title) continue;
+
+      int isSer = (strcasecmp(type, "tv") == 0);
+      OtvItem it;
+      memset(&it, 0, sizeof it);
+      snprintf(it.title, sizeof it.title, "%s", title);
+      snprintf(it.rawTitle, sizeof it.rawTitle, "%s", title);
+      snprintf(it.category, sizeof it.category, "%s", isSer ? "TMDB Series" : "TMDB Movies");
+      snprintf(it.tvgId, sizeof it.tvgId, "tmdb:%s", isSer ? "series" : "movie");
+      snprintf(it.baseId, sizeof it.baseId, "%d", (int)id->valuedouble);
+      it.isVod = 1;
+      it.isSeries = isSer;
+      if (isSer) it.seriesId = (long)id->valuedouble;
+      else it.streamId = (long)id->valuedouble;
+
+      const cJSON *pp = cJSON_GetObjectItem(el, "poster_path");
+      if (cJSON_IsString(pp) && pp->valuestring[0] == '/') {
+        snprintf(it.logo, sizeof it.logo, TMDB_IMG_W500 "%s", pp->valuestring);
+      }
+      const cJSON *rd = cJSON_GetObjectItem(el, isSer ? "first_air_date" : "release_date");
+      if (cJSON_IsString(rd) && strlen(rd->valuestring) >= 4) {
+        snprintf(it.releaseDate, sizeof it.releaseDate, "%.4s", rd->valuestring);
+      }
+      const cJSON *ov = cJSON_GetObjectItem(el, "overview");
+      if (cJSON_IsString(ov)) snprintf(it.plot, sizeof it.plot, "%s", ov->valuestring);
+      const cJSON *va = cJSON_GetObjectItem(el, "vote_average");
+      if (cJSON_IsNumber(va) && va->valuedouble > 0.0) {
+        snprintf(it.rating, sizeof it.rating, "%.1f", va->valuedouble);
+      }
+      list_append(&out, &it);
+    }
+  }
+  if (j) net_json_free(j);
+  if (ctx->cb) ctx->cb(1, NULL, &out, ctx->ud);
+  else otv_itemlist_free(&out);
+  free(ctx);
+}
+
+void catalog_search_multi(const char *query, int page, CatalogListCb cb, void *ud) {
+  if (!query || strlen(query) < 2) {
+    if (cb) cb(0, "Query too short", NULL, ud);
+    return;
+  }
+  const char *key = tmdb_api_key();
+  if (!key || !*key) {
+    if (cb) cb(0, "TMDB key missing", NULL, ud);
+    return;
+  }
+  if (page < 1) page = 1;
+  char encQ[256], url[1024];
+  url_encode_seg(query, encQ, sizeof encQ);
+  snprintf(url, sizeof url,
+           "https://api.themoviedb.org/3/search/multi?api_key=%s&query=%s&include_adult=false&page=%d",
+           key, encQ, page);
+  CatCtx *ctx = calloc(1, sizeof *ctx);
+  if (!ctx) { if (cb) cb(0, "Out of memory", NULL, ud); return; }
+  ctx->cb = cb;
+  ctx->ud = ud;
+  if (!net_get_timeout(url, 12000, on_tmdb_multi, ctx)) {
+    free(ctx);
+    if (cb) cb(0, "Request failed", NULL, ud);
+  }
+}
+
+static void on_stremio_search_cat(int st, const unsigned char *body, size_t len, void *ud) {
+  (void)len;
+  CatCtx *ctx = ud;
+  OtvItemList out = {0};
+  if (st < 200 || st >= 300 || !body) {
+    if (ctx->cb) ctx->cb(0, "Addon search failed", NULL, ctx->ud);
+    free(ctx);
+    return;
+  }
+  cJSON *j = net_json(body);
+  const cJSON *metas = j ? cJSON_GetObjectItem(j, "metas") : NULL;
+  if (cJSON_IsArray(metas)) {
+    const cJSON *el;
+    cJSON_ArrayForEach(el, metas) {
+      const cJSON *id = cJSON_GetObjectItem(el, "id");
+      const cJSON *nm = cJSON_GetObjectItem(el, "name");
+      const cJSON *ty = cJSON_GetObjectItem(el, "type");
+      if (!cJSON_IsString(id) || !*id->valuestring || !cJSON_IsString(nm) || !*nm->valuestring) continue;
+      if (catalog_is_notice(id->valuestring, nm->valuestring)) continue;
+      const char *type = (cJSON_IsString(ty) && *ty->valuestring) ? ty->valuestring : ctx->stremioType;
+      int isLive = (strcasecmp(type, "tv") == 0 || strcasecmp(type, "channel") == 0);
+      int isSer = (strcasecmp(type, "series") == 0);
+
+      OtvItem it;
+      memset(&it, 0, sizeof it);
+      snprintf(it.title, sizeof it.title, "%s", nm->valuestring);
+      snprintf(it.rawTitle, sizeof it.rawTitle, "%s", nm->valuestring);
+      snprintf(it.category, sizeof it.category, "%s", ctx->addonName);
+      snprintf(it.tvgId, sizeof it.tvgId, "stremio:%s:%s", type, ctx->addonName);
+      snprintf(it.baseId, sizeof it.baseId, "%s", id->valuestring);
+      it.isVod = !isLive;
+      it.isSeries = isSer;
+
+      const cJSON *ps = cJSON_GetObjectItem(el, "poster");
+      if (cJSON_IsString(ps)) snprintf(it.logo, sizeof it.logo, "%s", ps->valuestring);
+      const cJSON *ds = cJSON_GetObjectItem(el, "description");
+      if (cJSON_IsString(ds)) snprintf(it.plot, sizeof it.plot, "%s", ds->valuestring);
+      const cJSON *yr = cJSON_GetObjectItem(el, "releaseInfo");
+      if (cJSON_IsString(yr)) snprintf(it.releaseDate, sizeof it.releaseDate, "%.4s", yr->valuestring);
+      const cJSON *ir = cJSON_GetObjectItem(el, "imdbRating");
+      if (cJSON_IsString(ir)) snprintf(it.rating, sizeof it.rating, "%s", ir->valuestring);
+
+      list_append(&out, &it);
+    }
+  }
+  if (j) net_json_free(j);
+  if (ctx->cb) ctx->cb(1, NULL, &out, ctx->ud);
+  else otv_itemlist_free(&out);
+  free(ctx);
+}
+
+int catalog_search_stremio(const char *query, CatalogListCb cb, void *ud) {
+  if (!query || strlen(query) < 2 || !cb) return 0;
+  stremio_init();
+  int nc = stremio_catalog_count();
+  int dispatched = 0;
+  char encQ[256];
+  url_encode_seg(query, encQ, sizeof encQ);
+  /* Cap concurrent addon searches at 6 to stay light on TV RAM & sockets */
+  for (int i = 0; i < nc && dispatched < 6; i++) {
+    const StremioCatalog *sc = stremio_catalog_get(i);
+    if (!sc || !sc->hasSearch) continue;
+    char path[512], url[2560];
+    snprintf(path, sizeof path, "/catalog/%s/%s/search=%s.json", sc->type, sc->id, encQ);
+    stremio_build_url(sc->baseUrl, sc->query, path, url, sizeof url);
+    CatCtx *ctx = calloc(1, sizeof *ctx);
+    if (!ctx) break;
+    ctx->isStremio = 1;
+    snprintf(ctx->stremioType, sizeof ctx->stremioType, "%s", sc->type);
+    snprintf(ctx->addonName, sizeof ctx->addonName, "%s", sc->addonName);
+    ctx->cb = cb;
+    ctx->ud = ud;
+    if (net_get_timeout(url, 12000, on_stremio_search_cat, ctx)) dispatched++;
+    else free(ctx);
+  }
+  return dispatched;
+}

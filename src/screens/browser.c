@@ -26,7 +26,7 @@
 #define MAX_POOL 8192
 #define FOCUS_CYAN RGB(0, 229, 255)
 #define CANVAS_BG  RGB(11, 14, 22)
-#define GRID_Y0    204.0f
+#define GRID_Y0    232.0f
 
 static void draw_focus_frame(float x, float y, float w, float h, float r) {
   gfx_ring_out(x - 3.0f, y - 3.0f, w + 6.0f, h + 6.0f, r + 3.0f, 5.0f, RGBA(0, 229, 255, 72));
@@ -521,7 +521,6 @@ static int browser_key(int k) {
     }
     if (k == K_LEFT) {
       if (focusPill > 0) { focusPill--; sound_focus(); }
-      else { inPills = 0; topnav_focus((int)activeModeTab); }
       return 1;
     }
     if (k == K_RIGHT) {
@@ -581,7 +580,6 @@ static int browser_key(int k) {
   }
   if (k == K_LEFT) {
     if (focusIdx % 4 > 0) { focusIdx--; sound_focus(); }
-    else { topnav_focus((int)activeModeTab); }
     return 1;
   }
   if (k == K_RIGHT) {
@@ -638,18 +636,18 @@ static void browser_draw(void) {
       : (curParams.kind == BROWSE_XTREAM_VOD) ? "Fetching movies..."
       : (curParams.kind == BROWSE_CATALOG) ? "Fetching catalog..."
       : "Fetching channels...";
-    text_draw(msg, 104.0f + (SB_W - 104.0f) * 0.5f, SB_H * 0.5f, 28, 600, RGBA(203, 213, 225, 220), 0, 0, ALIGN_CENTER);
+    text_draw(msg, SB_W * 0.5f, (GRID_Y0 + SB_H) * 0.5f, 28, 600, RGBA(203, 213, 225, 220), 0, 0, ALIGN_CENTER);
   } else if (errMsg[0]) {
-    text_draw(errMsg, 104.0f + (SB_W - 104.0f) * 0.5f, SB_H * 0.5f, 26, 600, RGB(248, 113, 113), 0, 900.0f, ALIGN_CENTER);
+    text_draw(errMsg, SB_W * 0.5f, (GRID_Y0 + SB_H) * 0.5f, 26, 600, RGB(248, 113, 113), 0, 900.0f, ALIGN_CENTER);
   } else if (nfiltered == 0) {
-    text_draw("No items found in this category.", 104.0f + (SB_W - 104.0f) * 0.5f, SB_H * 0.5f, 26, 600, RGBA(148, 163, 184, 220), 0, 0, ALIGN_CENTER);
+    text_draw("No items found in this category.", SB_W * 0.5f, (GRID_Y0 + SB_H) * 0.5f, 26, 600, RGBA(148, 163, 184, 220), 0, 0, ALIGN_CENTER);
   } else {
-    /* 4-Column Grid cleared past slim left rail (x >= 104px) */
-    float cw = isPoster ? 340.0f : 408.0f;
+    /* 4-Column full-width Grid centered below horizontal topNav */
+    float cw = isPoster ? 340.0f : 431.0f;
     float ch = isPoster ? 588.0f : 258.0f;
     float rowH = isPoster ? 626.0f : 290.0f;
-    float gap = isPoster ? 64.0f : 40.0f;
-    float x0 = isPoster ? 210.0f : 110.0f;
+    float gap = isPoster ? 72.0f : 28.0f;
+    float x0 = isPoster ? (SB_W - (4.0f * cw + 3.0f * gap)) * 0.5f : 56.0f;
     float y0 = GRID_Y0;
 
     int maxRow = (nfiltered - 1) / 4;
@@ -660,7 +658,7 @@ static void browser_draw(void) {
 
     for (int row = firstRow; row <= lastRow; row++) {
       float y = y0 + row * rowH - scrollY;
-      if (y + ch < 176.0f || y > SB_H + 30.0f) continue;
+      if (y + ch < 214.0f || y > SB_H + 30.0f) continue;
 
       for (int col = 0; col < 4; col++) {
         int idx = row * 4 + col;
@@ -792,22 +790,22 @@ static void browser_draw(void) {
   }
 
   /* Solid obsidian header mask so scrolled cards never overlap title or pills */
-  gfx_rect(0, 0, SB_W, 184.0f, CANVAS_BG);
+  gfx_rect(0, 0, SB_W, 222.0f, CANVAS_BG);
 
-  /* Header (cleared past slim left rail) */
-  text_draw(curParams.title[0] ? curParams.title : "Browse", 110.0f, 44.0f, 38, 800, RGB(248, 250, 252), 0, SB_W - 340.0f, ALIGN_LEFT);
+  /* Header cleared below horizontal topNav */
+  text_draw(curParams.title[0] ? curParams.title : "Browse", 56.0f, 98.0f, 36, 800, RGB(248, 250, 252), 0, SB_W - 320.0f, ALIGN_LEFT);
 
   char cntStr[64];
   if (loading) snprintf(cntStr, sizeof cntStr, "Loading...");
   else snprintf(cntStr, sizeof cntStr, "%d items", nfiltered);
-  text_draw(cntStr, SB_W - 58.0f, 54.0f, 22, 700, FOCUS_CYAN, 0, 0, ALIGN_RIGHT);
+  text_draw(cntStr, SB_W - 56.0f, 108.0f, 22, 700, FOCUS_CYAN, 0, 0, ALIGN_RIGHT);
 
   /* Sub-category pills (clean, horizontally scrollable, prefix-free) */
   if (npills > 0) {
-    float viewX0 = 110.0f;
-    float viewX1 = SB_W - 58.0f;
+    float viewX0 = 56.0f;
+    float viewX1 = SB_W - 56.0f;
     float viewW = viewX1 - viewX0;
-    float py = 112.0f;
+    float py = 160.0f;
 
     float pillX[MAX_PILLS];
     float pillW[MAX_PILLS];
@@ -884,7 +882,7 @@ static void browser_draw(void) {
     gfx_rect(0, 0, SB_W, SB_H, RGBA(4, 7, 14, 188));
     float mw = 560.0f;
     float mh = 136.0f + nOpts * 76.0f;
-    float mx = 76.0f + (SB_W - 76.0f - mw) * 0.5f;
+    float mx = (SB_W - mw) * 0.5f;
     float my = (SB_H - mh) * 0.5f;
     gfx_rrect(mx, my, mw, mh, 24.0f, RGB(15, 20, 32));
     gfx_ring(mx, my, mw, mh, 24.0f, 1.5f, RGBA(148, 163, 184, 72));

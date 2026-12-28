@@ -101,7 +101,7 @@ static int hero_enabled(void) {
 }
 
 static float home_top_base(void) {
-  return hero_enabled() ? 368.0f : 56.0f;
+  return hero_enabled() ? (NAV_BAR_H + 324.0f) : (NAV_BAR_H + 28.0f);
 }
 
 static int current_card_count(void) {
@@ -130,8 +130,8 @@ static void ensure_visible(void) {
   float catOff = (home_cw_visible() || home_lh_visible()) ? 240.0f : 0.0f;
   float baseOff = topBase + 66.0f + catOff;
   float y = baseOff + row * rowH;
-  if (y + cardH - targetScrollY > SB_H - 52.0f) targetScrollY = y + cardH - (SB_H - 52.0f);
-  if (y - targetScrollY < 76.0f) targetScrollY = y - 76.0f;
+  if (y + cardH - targetScrollY > SB_H - 48.0f) targetScrollY = y + cardH - (SB_H - 48.0f);
+  if (y - targetScrollY < NAV_BAR_H + 20.0f) targetScrollY = y - (NAV_BAR_H + 20.0f);
   if (targetScrollY < 0.0f) targetScrollY = 0.0f;
 }
 
@@ -282,7 +282,6 @@ static int home_key(int k) {
     }
     if (k == K_LEFT) {
       if (lhIdx > 0) { lhIdx--; sound_focus(); }
-      else { topnav_focus((int)activeModeTab); }
       return 1;
     }
     if (k == K_RIGHT) {
@@ -330,7 +329,6 @@ static int home_key(int k) {
     }
     if (k == K_LEFT) {
       if (cwIdx > 0) { cwIdx--; sound_focus(); }
-      else { topnav_focus((int)activeModeTab); }
       return 1;
     }
     if (k == K_RIGHT) {
@@ -412,7 +410,6 @@ static int home_key(int k) {
   }
   if (k == K_LEFT) {
     if (focusIdx % 4 > 0) { focusIdx--; sound_focus(); }
-    else { topnav_focus((int)activeModeTab); }
     return 1;
   }
   if (k == K_OK) {
@@ -573,7 +570,7 @@ static void draw_ctx_modal(void) {
   float headerH = 114.0f;
   float pad = 32.0f;
   float mh = headerH + cnt * rowH + (cnt - 1) * rowGap + pad + 38.0f;
-  float mx = NAV_RAIL_W + (SB_W - NAV_RAIL_W - mw) * 0.5f;
+  float mx = (SB_W - mw) * 0.5f;
   float my = (SB_H - mh) * 0.5f;
 
   gfx_rrect(mx, my, mw, mh, 24.0f, RGB(15, 20, 32));
@@ -641,20 +638,20 @@ static void draw_home_card(int i, float x, float y, float cw, float ch, int focu
   gfx_rrect_v(x, y, cw, ch, 20.0f, RGBA(255, 255, 255, 16), RGBA(0, 0, 0, 58));
   if (focused) gfx_focus_ring(x, y, cw, ch, 20.0f, ACC);
   else gfx_ring(x, y, cw, ch, 20.0f, 1.0f, RGBA(255, 255, 255, 28));
-  text_draw(title, x + 28.0f, y + 72.0f, 27, 800, RGB(255, 255, 255), 0.0f, cw - 56.0f, ALIGN_LEFT);
-  text_draw(sub, x + 28.0f, y + 118.0f, 19, 500, RGBA(241, 245, 249, 224), 0.0f, cw - 56.0f, ALIGN_LEFT);
+  text_draw(title, x + 28.0f, y + 68.0f, 27, 800, RGB(255, 255, 255), 0.0f, cw - 56.0f, ALIGN_LEFT);
+  text_draw(sub, x + 28.0f, y + 116.0f, 19, 500, RGBA(241, 245, 249, 224), 0.0f, cw - 56.0f, ALIGN_LEFT);
   if (focused) gfx_scale_pop();
 }
 
 static void draw_hero_banner(int cwN, int lhN) {
-  float heroH = 420.0f;
-  float hy = -scrollY;
-  if (hy + heroH <= 0.0f) return;
+  float heroH = 340.0f;
+  float hy = NAV_BAR_H - scrollY;
+  if (hy + heroH <= NAV_BAR_H) return;
 
   const char *heroTitle = "";
   const char *heroSub = "";
   const char *heroBadge = "OPENTV";
-  const char *heroHint = "OK to Open   •   Left for Menu";
+  const char *heroHint = "OK to Open   •   Up for Menu";
   const char *heroImg = NULL;
   uint32_t c1 = RGB(19, 32, 56), c2 = PAGE;
   float cwPct = -1.0f;
@@ -664,7 +661,7 @@ static void draw_hero_banner(int cwN, int lhN) {
     if (c) {
       heroTitle = c->title;
       heroBadge = "CONTINUE WATCHING";
-      heroHint = "OK Resume   •   Hold OK Options   •   Left for Menu";
+      heroHint = "OK Resume   •   Hold OK Options   •   Up for Menu";
       heroImg = c->logo[0] ? c->logo : NULL;
       static char cwSubBuf[96];
       int mins = (int)(c->posSec / 60.0);
@@ -680,7 +677,7 @@ static void draw_hero_banner(int cwN, int lhN) {
       heroTitle = lh->title;
       heroSub = lh->category[0] ? lh->category : "Live TV Channel";
       heroBadge = lh->isFav ? "FAVOURITE LIVE" : "RECENT LIVE";
-      heroHint = "OK Tune   •   Hold OK Actions   •   Left for Menu";
+      heroHint = "OK Tune   •   Hold OK Actions   •   Up for Menu";
       heroImg = lh->logo[0] ? lh->logo : NULL;
       c1 = lh->isFav ? RGB(42, 34, 16) : RGB(14, 38, 56);
     }
@@ -688,12 +685,30 @@ static void draw_hero_banner(int cwN, int lhN) {
     int n = current_card_count();
     int idx = (focusIdx >= 0 && focusIdx < n) ? focusIdx : 0;
     if (activeModeTab == TAB_FREE) {
-      const FreeFeedDef *f = m3u_feed_get(idx);
-      heroBadge = "FREE PUBLIC WEB";
-      if (f) {
-        heroTitle = f->name;
-        heroSub = f->script[0] ? f->script : f->en;
-        c1 = f->c1; c2 = f->c2;
+      int dc = discover_count();
+      int sc = stremio_enabled_catalog_count();
+      if (idx < dc) {
+        heroBadge = "DISCOVER & OTT";
+        heroTitle = DISCOVER_CARDS[idx].title;
+        heroSub = DISCOVER_CARDS[idx].sub;
+        c1 = DISCOVER_CARDS[idx].c1; c2 = DISCOVER_CARDS[idx].c2;
+      } else if (idx < dc + sc) {
+        int realIdx = stremio_enabled_idx_at(idx - dc);
+        const StremioCatalog *cat = stremio_catalog_get(realIdx);
+        heroBadge = "STREMIO CATALOG";
+        if (cat) {
+          heroTitle = cat->name;
+          heroSub = cat->addonName;
+        }
+        c1 = RGB(30, 64, 175); c2 = RGB(15, 23, 42);
+      } else {
+        const FreeFeedDef *f = m3u_feed_get(idx - dc - sc);
+        heroBadge = "FREE PUBLIC WEB";
+        if (f) {
+          heroTitle = f->name;
+          heroSub = f->script[0] ? f->script : f->en;
+          c1 = f->c1; c2 = f->c2;
+        }
       }
     } else if (activeModeTab == TAB_LIVE) {
       heroBadge = "LIVE TV";
@@ -720,16 +735,16 @@ static void draw_hero_banner(int cwN, int lhN) {
   /* Optional right-aligned hero artwork preview */
   if (heroImg) {
     float asp = 0.0f;
-    GLuint tex = img_get(heroImg, 540, 320, &asp);
+    GLuint tex = img_get(heroImg, 480, 260, &asp);
     if (tex) {
-      float maxW = 540.0f, maxH = 300.0f;
+      float maxW = 480.0f, maxH = 260.0f;
       float dw = maxW, dh = maxH;
       if (asp > 0.05f) {
         if (maxW / maxH > asp) { dh = maxH; dw = maxH * asp; }
         else { dw = maxW; dh = maxW / asp; }
       }
-      float ix = SB_W - 84.0f - dw;
-      float iy = hy + 46.0f + (maxH - dh) * 0.5f;
+      float ix = SB_W - 56.0f - dw;
+      float iy = hy + 34.0f + (maxH - dh) * 0.5f;
       gfx_rrect(ix - 2.0f, iy - 2.0f, dw + 4.0f, dh + 4.0f, 18.0f, RGBA(11, 14, 22, 160));
       gfx_image(tex, ix, iy, dw, dh, 16.0f, RGBA(255, 255, 255, 235), 0.0f, 0.0f, 1.0f, 1.0f);
       gfx_ring(ix, iy, dw, dh, 16.0f, 1.5f, RGBA(255, 255, 255, 42));
@@ -741,21 +756,21 @@ static void draw_hero_banner(int cwN, int lhN) {
   gfx_rrect_v(0.0f, hy + heroH * 0.42f, SB_W, heroH * 0.58f, 0.0f, RGBA(11, 14, 22, 0), PAGE);
 
   /* Crisp Hero Typography */
-  float hx = 104.0f;
+  float hx = 56.0f;
   float bw = text_width(heroBadge, 15, 800, 0) + 28.0f;
-  gfx_rrect(hx, hy + 68.0f, bw, 32.0f, 16.0f, RGBA(11, 14, 22, 185));
-  gfx_ring(hx, hy + 68.0f, bw, 32.0f, 16.0f, 1.5f, ACC);
-  text_draw(heroBadge, hx + bw * 0.5f, hy + 75.0f, 15, 800, ACC, 0.0f, 0, ALIGN_CENTER);
+  gfx_rrect(hx, hy + 34.0f, bw, 30.0f, 15.0f, RGBA(11, 14, 22, 185));
+  gfx_ring(hx, hy + 34.0f, bw, 30.0f, 15.0f, 1.5f, ACC);
+  text_draw(heroBadge, hx + bw * 0.5f, hy + 40.0f, 15, 800, ACC, 0.0f, 0, ALIGN_CENTER);
 
-  text_draw(heroTitle, hx, hy + 122.0f, 52, 800, RGB(248, 250, 252), 0.0f, SB_W - 680.0f, ALIGN_LEFT);
-  text_draw(heroSub, hx, hy + 194.0f, 24, 500, RGBA(203, 213, 225, 232), 0.0f, SB_W - 700.0f, ALIGN_LEFT);
+  text_draw(heroTitle, hx, hy + 82.0f, 50, 800, RGB(248, 250, 252), 0.0f, SB_W - 640.0f, ALIGN_LEFT);
+  text_draw(heroSub, hx, hy + 148.0f, 24, 500, RGBA(203, 213, 225, 232), 0.0f, SB_W - 660.0f, ALIGN_LEFT);
 
   if (cwPct >= 0.0f) {
-    gfx_rrect(hx, hy + 244.0f, 340.0f, 6.0f, 3.0f, RGBA(255, 255, 255, 42));
-    gfx_rrect(hx, hy + 244.0f, 340.0f * cwPct, 6.0f, 3.0f, ACC);
+    gfx_rrect(hx, hy + 198.0f, 340.0f, 6.0f, 3.0f, RGBA(255, 255, 255, 42));
+    gfx_rrect(hx, hy + 198.0f, 340.0f * cwPct, 6.0f, 3.0f, ACC);
   }
 
-  float hintY = (cwPct >= 0.0f) ? (hy + 272.0f) : (hy + 252.0f);
+  float hintY = (cwPct >= 0.0f) ? (hy + 222.0f) : (hy + 206.0f);
   float hw = text_width(heroHint, 17, 600, 0) + 32.0f;
   gfx_rrect(hx, hintY, hw, 38.0f, 19.0f, RGBA(15, 23, 42, 190));
   gfx_ring(hx, hintY, hw, 38.0f, 19.0f, 1.2f, RGBA(148, 163, 184, 70));
@@ -774,15 +789,15 @@ static void home_draw(void) {
   /* Full-bleed Cinematic Hero Banner (respects store_get("hero_banner", "on")) */
   if (hero_enabled()) draw_hero_banner(cwN, lhN);
 
-  const float x0 = 104.0f;
-  const float cw = 416.0f;
-  const float gap = 32.0f;
+  const float x0 = 56.0f;
+  const float cw = 431.0f;
+  const float gap = 28.0f;
   const float topBase = home_top_base();
   float catOff = 0.0f;
 
   if (cwN > 0) {
     float cyHdr = topBase - scrollY;
-    if (cyHdr > 20.0f && cyHdr < SB_H) {
+    if (cyHdr > NAV_BAR_H - 10.0f && cyHdr < SB_H) {
       text_draw("Continue Watching", x0, cyHdr, 28, 700, RGB(248, 250, 252), 0.0f, 0, ALIGN_LEFT);
     }
     int startIdx = (cwIdx >= 4) ? cwIdx - 3 : 0;
@@ -811,7 +826,7 @@ static void home_draw(void) {
 
   if (lhN > 0) {
     float lhHdrY = topBase - scrollY;
-    if (lhHdrY > 20.0f && lhHdrY < SB_H) {
+    if (lhHdrY > NAV_BAR_H - 10.0f && lhHdrY < SB_H) {
       text_draw("Recent & Favourites", x0, lhHdrY, 28, 700, RGB(248, 250, 252), 0.0f, 0, ALIGN_LEFT);
     }
     int startIdx = (lhIdx >= 4) ? lhIdx - 3 : 0;
@@ -844,7 +859,7 @@ static void home_draw(void) {
     : "TV Series";
 
   float hy = topBase + 6.0f + catOff - scrollY;
-  if (hy > 12.0f && hy < SB_H) {
+  if (hy > NAV_BAR_H - 10.0f && hy < SB_H) {
     text_draw(heading, x0, hy, 32, 700, RGB(248, 250, 252), 0.0f, 0, ALIGN_LEFT);
   }
 

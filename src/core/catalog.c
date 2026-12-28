@@ -38,6 +38,28 @@ void catalog_item_id(const OtvItem *it, char *typeOut, size_t tCap, char *idOut,
   }
 }
 
+static void url_encode_seg(const char *src, char *out, size_t cap) {
+  if (!out || cap == 0) return;
+  out[0] = 0;
+  if (!src) return;
+  static const char hex[] = "0123456789ABCDEF";
+  size_t j = 0;
+  for (size_t i = 0; src[i] && j + 1 < cap; i++) {
+    unsigned char c = (unsigned char)src[i];
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+        c == '-' || c == '_' || c == '.' || c == '~' || c == ':') {
+      out[j++] = (char)c;
+    } else if (j + 4 <= cap) {
+      out[j++] = '%';
+      out[j++] = hex[(c >> 4) & 0xF];
+      out[j++] = hex[c & 0xF];
+    } else {
+      break;
+    }
+  }
+  out[j] = 0;
+}
+
 static void list_append(OtvItemList *list, const OtvItem *it) {
   if (list->count >= list->cap) {
     int nc = list->cap > 0 ? list->cap * 2 : 32;
@@ -62,15 +84,11 @@ typedef struct {
   void         *ud;
 } CatCtx;
 
-static void on_tmdb_list(int st, const unsigned char *body, size_t len, void *ud) {
-  (void)len;
-  CatCtx *ctx = ud;
-  OtvItemList out = {0};
-  if (st < 200 || st >= 300 || !body) {
-    if (ctx->cb) ctx->cb(0, "Failed to load TMDB catalog", NULL, ctx->ud);
-    free(ctx);
-    return;
-  }
+typedef void (*TmdbItemEmitFn)(const OtvItem *it, const char *fullDate, void *ud);
+
+static void parse_tmdb_results(const unsigned char *body, const char *addonName,
+                               const char *defaultType, const char *today,
+                               int requireDate, TmdbItemEmitFn emit, void *ud) {
   cJSON *j = net_json(body);
   const cJSON *res = j ? cJSON_GetObjectItem(j, "results") : NULL;
   if (cJSON_IsArray(res)) {
@@ -87,18 +105,18 @@ static void on_tmdb_list(int st, const unsigned char *body, size_t len, void *ud
       const cJSON *pp = cJSON_GetObjectItem(el, "poster_path");
       if (!cJSON_IsString(pp) || pp->valuestring[0] != '/') continue; /* skip unreleased/posterless stubs */
       const cJSON *mt = cJSON_GetObjectItem(el, "media_type");
-      const char *type = cJSON_IsString(mt) ? mt->valuestring : ctx->defaultType;
+      const char *type = cJSON_IsString(mt) ? mt->valuestring : defaultType;
       int isSer = (strcasecmp(type, "tv") == 0 || strcasecmp(type, "series") == 0);
       const cJSON *rd = cJSON_GetObjectItem(el, isSer ? "first_air_date" : "release_date");
-      if (ctx->requireDate && (!cJSON_IsString(rd) || strlen(rd->valuestring) < 4)) continue; /* skip undated stubs on date-sorted sections */
-      if (ctx->today[0] && cJSON_IsString(rd) && strlen(rd->valuestring) >= 10 &&
-          strncmp(rd->valuestring, ctx->today, 10) > 0) continue; /* skip future/unreleased dates */
+      if (requireDate && (!cJSON_IsString(rd) || strlen(rd->valuestring) < 4)) continue; /* skip undated stubs on date-sorted sections */
+      if (today && today[0] && cJSON_IsString(rd) && strlen(rd->valuestring) >= 10 &&
+          strncmp(rd->valuestring, today, 10) > 0) continue; /* skip future/unreleased dates */
 
       OtvItem it;
       memset(&it, 0, sizeof it);
       snprintf(it.title, sizeof it.title, "%s", title);
       snprintf(it.rawTitle, sizeof it.rawTitle, "%s", title);
-      snprintf(it.category, sizeof it.category, "%s", ctx->addonName);
+      snprintf(it.category, sizeof it.category, "%s", addonName);
       snprintf(it.tvgId, sizeof it.tvgId, "tmdb:%s", isSer ? "series" : "movie");
       snprintf(it.baseId, sizeof it.baseId, "%d", (int)id->valuedouble);
       it.isVod = 1;
@@ -107,8 +125,10 @@ static void on_tmdb_list(int st, const unsigned char *body, size_t len, void *ud
       else it.streamId = (long)id->valuedouble;
 
       snprintf(it.logo, sizeof it.logo, TMDB_IMG_W500 "%s", pp->valuestring);
+      const char *fullDate = "";
       if (cJSON_IsString(rd) && strlen(rd->valuestring) >= 4) {
         snprintf(it.releaseDate, sizeof it.releaseDate, "%.4s", rd->valuestring);
+        fullDate = rd->valuestring;
       }
       const cJSON *ov = cJSON_GetObjectItem(el, "overview");
       if (cJSON_IsString(ov)) snprintf(it.plot, sizeof it.plot, "%s", ov->valuestring);
@@ -116,13 +136,116 @@ static void on_tmdb_list(int st, const unsigned char *body, size_t len, void *ud
       if (cJSON_IsNumber(va) && va->valuedouble > 0.0) {
         snprintf(it.rating, sizeof it.rating, "%.1f", va->valuedouble);
       }
-      list_append(&out, &it);
+      emit(&it, fullDate, ud);
     }
   }
   if (j) net_json_free(j);
+}
+
+static void emit_to_list(const OtvItem *it, const char *fullDate, void *ud) {
+  (void)fullDate;
+  list_append((OtvItemList *)ud, it);
+}
+
+static void on_tmdb_list(int st, const unsigned char *body, size_t len, void *ud) {
+  (void)len;
+  CatCtx *ctx = ud;
+  OtvItemList out = {0};
+  if (st < 200 || st >= 300 || !body) {
+    if (ctx->cb) ctx->cb(0, "Failed to load TMDB catalog", NULL, ctx->ud);
+    free(ctx);
+    return;
+  }
+  parse_tmdb_results(body, ctx->addonName, ctx->defaultType, ctx->today, ctx->requireDate,
+                     emit_to_list, &out);
   if (ctx->cb) ctx->cb(1, NULL, &out, ctx->ud);
   else otv_itemlist_free(&out);
   free(ctx);
+}
+
+typedef struct {
+  OtvItem item;
+  char    fullDate[16];
+  int     seenIdx;
+} HybridEntry;
+
+typedef struct {
+  char          addonName[64];
+  char          defaultType[24];
+  char          today[16];
+  int           requireDate;
+  int           remaining;
+  int           anyOk;
+  HybridEntry  *entries;
+  int           count;
+  int           cap;
+  CatalogListCb cb;
+  void         *ud;
+} HybridCtx;
+
+static void emit_to_hybrid(const OtvItem *it, const char *fullDate, void *ud) {
+  HybridCtx *hctx = ud;
+  for (int i = 0; i < hctx->count; i++) {
+    if (strcmp(hctx->entries[i].item.baseId, it->baseId) == 0) {
+      if (fullDate && strlen(fullDate) > strlen(hctx->entries[i].fullDate)) {
+        snprintf(hctx->entries[i].fullDate, sizeof hctx->entries[i].fullDate, "%s", fullDate);
+      }
+      return;
+    }
+  }
+  if (hctx->count >= hctx->cap) {
+    int nc = hctx->cap > 0 ? hctx->cap * 2 : 32;
+    HybridEntry *ne = realloc(hctx->entries, (size_t)nc * sizeof(HybridEntry));
+    if (!ne) return;
+    hctx->entries = ne;
+    hctx->cap = nc;
+  }
+  HybridEntry *e = &hctx->entries[hctx->count];
+  e->item = *it;
+  snprintf(e->fullDate, sizeof e->fullDate, "%s", fullDate ? fullDate : "");
+  e->seenIdx = hctx->count;
+  hctx->count++;
+}
+
+static int cmp_hybrid_entry(const void *a, const void *b) {
+  const HybridEntry *ea = (const HybridEntry *)a;
+  const HybridEntry *eb = (const HybridEntry *)b;
+  int c = strcmp(eb->fullDate, ea->fullDate);
+  if (c != 0) return c;
+  if (ea->seenIdx != eb->seenIdx) return ea->seenIdx - eb->seenIdx;
+  return strcmp(ea->item.baseId, eb->item.baseId);
+}
+
+static void on_tmdb_hybrid(int st, const unsigned char *body, size_t len, void *ud) {
+  (void)len;
+  HybridCtx *hctx = ud;
+  if (st >= 200 && st < 300 && body) {
+    hctx->anyOk = 1;
+    parse_tmdb_results(body, hctx->addonName, hctx->defaultType, hctx->today, hctx->requireDate,
+                       emit_to_hybrid, hctx);
+  }
+  hctx->remaining--;
+  if (hctx->remaining > 0) return;
+
+  if (!hctx->anyOk) {
+    free(hctx->entries);
+    if (hctx->cb) hctx->cb(0, "Failed to load TMDB catalog", NULL, hctx->ud);
+    free(hctx);
+    return;
+  }
+
+  if (hctx->count > 1) {
+    qsort(hctx->entries, (size_t)hctx->count, sizeof(HybridEntry), cmp_hybrid_entry);
+  }
+  OtvItemList out = {0};
+  if (hctx->cb) {
+    for (int i = 0; i < hctx->count; i++) {
+      list_append(&out, &hctx->entries[i].item);
+    }
+  }
+  free(hctx->entries);
+  if (hctx->cb) hctx->cb(1, NULL, &out, hctx->ud);
+  free(hctx);
 }
 
 static void on_stremio_catalog(int st, const unsigned char *body, size_t len, void *ud) {
@@ -194,15 +317,19 @@ void catalog_fetch(const char *section, int skip, const char *searchQuery, Catal
       if (cb) cb(1, NULL, &empty, ud);
       return;
     }
-    char path[384];
+    char path[512];
+    char encType[64], encId[160], encQ[256];
+    url_encode_seg(sc->type, encType, sizeof encType);
+    url_encode_seg(sc->id, encId, sizeof encId);
     if (searchQuery && *searchQuery && sc->hasSearch) {
-      snprintf(path, sizeof path, "/catalog/%s/%s/search=%s.json", sc->type, sc->id, searchQuery);
+      url_encode_seg(searchQuery, encQ, sizeof encQ);
+      snprintf(path, sizeof path, "/catalog/%s/%s/search=%s.json", encType, encId, encQ);
     } else if (skip > 0 && sc->hasSkip) {
-      snprintf(path, sizeof path, "/catalog/%s/%s/skip=%d.json", sc->type, sc->id, skip);
+      snprintf(path, sizeof path, "/catalog/%s/%s/skip=%d.json", encType, encId, skip);
     } else {
-      snprintf(path, sizeof path, "/catalog/%s/%s.json", sc->type, sc->id);
+      snprintf(path, sizeof path, "/catalog/%s/%s.json", encType, encId);
     }
-    char url[768];
+    char url[2560];
     stremio_build_url(sc->baseUrl, sc->query, path, url, sizeof url);
     CatCtx *ctx = calloc(1, sizeof *ctx);
     ctx->isStremio = 1;
@@ -234,23 +361,62 @@ void catalog_fetch(const char *section, int skip, const char *searchQuery, Catal
   char yearAgo[16];
   snprintf(yearAgo, sizeof yearAgo, "%04d-%02d-%02d", yAgo, mAgo, dAgo);
 
+  if (skip < 0) skip = 0;
   int page = (skip / 20) + 1;
   char url[640];
+
+  if (strcmp(section, "ml_new") == 0) {
+    char url2[640];
+    HybridCtx *hctx = calloc(1, sizeof *hctx);
+    if (!hctx) {
+      if (cb) cb(0, "Out of memory", NULL, ud);
+      return;
+    }
+    hctx->requireDate = 1;
+    hctx->remaining = 2;
+    snprintf(hctx->defaultType, sizeof hctx->defaultType, "movie");
+    snprintf(hctx->addonName, sizeof hctx->addonName, "New Malayalam (OTT)");
+    snprintf(hctx->today, sizeof hctx->today, "%s", today);
+    hctx->cb = cb;
+    hctx->ud = ud;
+
+    /* Primary: titles with IN watch providers (flatrate/free/ads/rent/buy) */
+    snprintf(url, sizeof url,
+             "https://api.themoviedb.org/3/discover/movie?api_key=%s&with_original_language=ml"
+             "&watch_region=IN&with_watch_monetization_types=flatrate%%7Cfree%%7Cads%%7Crent%%7Cbuy"
+             "&with_runtime.gte=60&include_video=false&include_adult=false"
+             "&sort_by=primary_release_date.desc&primary_release_date.gte=%s"
+             "&primary_release_date.lte=%s&page=%d",
+             key, yearAgo, today, page);
+    /* Secondary: strict digital-only release type (4, no |3 theatrical) in IN */
+    snprintf(url2, sizeof url2,
+             "https://api.themoviedb.org/3/discover/movie?api_key=%s&with_original_language=ml"
+             "&with_release_type=4&region=IN"
+             "&with_runtime.gte=60&include_video=false&include_adult=false"
+             "&sort_by=primary_release_date.desc&primary_release_date.gte=%s"
+             "&primary_release_date.lte=%s&page=%d",
+             key, yearAgo, today, page);
+
+    unsigned id1 = net_get_timeout(url, 12000, on_tmdb_hybrid, hctx);
+    unsigned id2 = net_get_timeout(url2, 12000, on_tmdb_hybrid, hctx);
+    if (!id1) hctx->remaining--;
+    if (!id2) hctx->remaining--;
+    if (hctx->remaining <= 0) {
+      free(hctx);
+      if (cb) cb(0, "Failed to load TMDB catalog", NULL, ud);
+    }
+    return;
+  }
+
   CatCtx *ctx = calloc(1, sizeof *ctx);
+  if (!ctx) {
+    if (cb) cb(0, "Out of memory", NULL, ud);
+    return;
+  }
   snprintf(ctx->today, sizeof ctx->today, "%s", today);
   ctx->cb = cb; ctx->ud = ud;
 
-  if (strcmp(section, "ml_new") == 0) {
-    ctx->requireDate = 1;
-    snprintf(ctx->defaultType, sizeof ctx->defaultType, "movie");
-    snprintf(ctx->addonName, sizeof ctx->addonName, "New Malayalam (OTT)");
-    snprintf(url, sizeof url,
-             "https://api.themoviedb.org/3/discover/movie?api_key=%s&with_original_language=ml"
-             "&with_runtime.gte=60&include_video=false&include_adult=false"
-             "&sort_by=primary_release_date.desc&primary_release_date.gte=%s"
-             "&primary_release_date.lte=%s&with_release_type=4%%7C3&page=%d",
-             key, yearAgo, today, page);
-  } else if (strcmp(section, "ml_2026") == 0 || strcmp(section, "ml_2025") == 0) {
+  if (strcmp(section, "ml_2026") == 0 || strcmp(section, "ml_2025") == 0) {
     const char *yr = (section[6] == '6') ? "2026" : "2025";
     ctx->requireDate = 1;
     snprintf(ctx->defaultType, sizeof ctx->defaultType, "movie");
@@ -360,8 +526,9 @@ void catalog_fetch_meta(const char *baseUrl, const char *query, const char *type
     if (cb) cb(0, "", "", "", "", ud);
     return;
   }
-  char path[256], url[768];
-  snprintf(path, sizeof path, "/meta/%s/%s.json", type, id);
+  char encId[256], path[512], url[2560];
+  url_encode_seg(id, encId, sizeof encId);
+  snprintf(path, sizeof path, "/meta/%s/%s.json", type, encId);
   stremio_build_url(baseUrl, query, path, url, sizeof url);
   MetaCtx *mc = calloc(1, sizeof *mc);
   mc->cb = cb; mc->ud = ud;

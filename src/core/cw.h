@@ -8,7 +8,7 @@
 typedef struct {
   char   title[192];
   char   logo[384];
-  char   streamUrl[512];
+  char   streamUrl[OTV_URL_MAX];
   char   category[96];
   char   releaseDate[24];
   double posSec;

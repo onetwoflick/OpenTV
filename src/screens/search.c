@@ -23,7 +23,7 @@
 #define MAX_POOL_PTRS 8192
 #define FOCUS_CYAN RGB(0, 229, 255)
 #define CANVAS_BG  RGB(11, 14, 22)
-#define SEARCH_RES_Y 158.0f
+#define SEARCH_RES_Y 212.0f
 
 static void draw_focus_frame(float x, float y, float w, float h, float r) {
   gfx_ring_out(x - 3.0f, y - 3.0f, w + 6.0f, h + 6.0f, r + 3.0f, 5.0f, RGBA(0, 229, 255, 72));
@@ -590,9 +590,6 @@ static int search_key(int k) {
         clearBtn = 0;
         SDL_StartTextInput();
         sound_focus();
-      } else {
-        SDL_StopTextInput();
-        topnav_focus(TAB_SEARCH);
       }
       return 1;
     }
@@ -643,7 +640,6 @@ static int search_key(int k) {
   }
   if (k == K_LEFT) {
     if (focusIdx % 4 > 0) { focusIdx--; sound_focus(); }
-    else { topnav_focus(TAB_SEARCH); }
     return 1;
   }
   if (k == K_RIGHT && focusIdx % 4 < 3 && focusIdx + 1 < nresults) { focusIdx++; sound_focus(); return 1; }
@@ -690,10 +686,10 @@ static void search_draw(void) {
 
   int showActor = show_actor_banner();
 
-  /* TMDB Actor Spotlight Banner (scrolls cleanly with results, clears left rail) */
+  /* TMDB Actor Spotlight Banner (scrolls cleanly with results) */
   if (showActor) {
-    float ax = 110.0f, ay = resY - scrollY, aw = SB_W - 168.0f, ah = 132.0f;
-    if (ay + ah > 130.0f && ay < SB_H) {
+    float ax = 56.0f, ay = resY - scrollY, aw = SB_W - 112.0f, ah = 132.0f;
+    if (ay + ah > 184.0f && ay < SB_H) {
       glass_draw(ax, ay, aw, ah, 20.0f, 1.0f, 0, 0, NULL);
       if (topActor.profileUrl[0]) {
         float asp = 0.0f;
@@ -716,10 +712,11 @@ static void search_draw(void) {
 
   if (nresults == 0 && strlen(query) >= 2) {
     text_draw(isLoading ? "Indexing catalog..." : "No matching items found.",
-              104.0f + (SB_W - 104.0f) * 0.5f, resY + 80.0f, 24, 500, RGBA(148, 163, 184, 220), 0, 1200.0f, ALIGN_CENTER);
+              SB_W * 0.5f, resY + 80.0f, 24, 500, RGBA(148, 163, 184, 220), 0, 1200.0f, ALIGN_CENTER);
   } else if (nresults > 0) {
-    /* 4-Column Borderless Results Grid with strict virtualized row culling */
-    float cw = 340.0f, imgH = 500.0f, ch = 588.0f, rowH = 626.0f, gap = 64.0f, x0 = 210.0f;
+    /* 4-Column Borderless Results Grid centered on full width */
+    float cw = 340.0f, imgH = 500.0f, ch = 588.0f, rowH = 626.0f, gap = 72.0f;
+    float x0 = (SB_W - (4.0f * cw + 3.0f * gap)) * 0.5f;
     int maxRow = (nresults - 1) / 4;
     int firstRow = (int)((scrollY - 30.0f - (showActor ? 156.0f : 0.0f)) / rowH);
     if (firstRow < 0) firstRow = 0;
@@ -728,7 +725,7 @@ static void search_draw(void) {
 
     for (int row = firstRow; row <= lastRow; row++) {
       float y = resY + row * rowH - scrollY;
-      if (y + ch < 130.0f || y > SB_H + 30.0f) continue;
+      if (y + ch < 184.0f || y > SB_H + 30.0f) continue;
 
       for (int col = 0; col < 4; col++) {
         int i = row * 4 + col;
@@ -777,10 +774,10 @@ static void search_draw(void) {
   }
 
   /* Mask scrolled content cleanly above Search Input Pill */
-  gfx_rect(0, 0, SB_W, 138.0f, CANVAS_BG);
+  gfx_rect(0, 0, SB_W, 190.0f, CANVAS_BG);
 
-  /* Search Input Pill + Clear Button (cleared past slim left rail) */
-  float sx = 110.0f, sy = 48.0f, sw = SB_W - 168.0f, sh = 68.0f;
+  /* Search Input Pill + Clear Button cleared below horizontal topNav */
+  float sx = 56.0f, sy = 104.0f, sw = SB_W - 112.0f, sh = 68.0f;
   float boxW = query[0] ? (sw - 148.0f) : sw;
   int boxFoc = (inInput && !clearBtn && !topNav.active);
   glass_draw(sx, sy, boxW, sh, 20.0f, 1.0f, boxFoc, 0, NULL);
@@ -838,7 +835,7 @@ static void search_draw(void) {
     gfx_rect(0, 0, SB_W, SB_H, RGBA(4, 7, 14, 188));
     float mw = 560.0f;
     float mh = 136.0f + nOpts * 76.0f;
-    float mx = 76.0f + (SB_W - 76.0f - mw) * 0.5f;
+    float mx = (SB_W - mw) * 0.5f;
     float my = (SB_H - mh) * 0.5f;
     gfx_rrect(mx, my, mw, mh, 24.0f, RGB(15, 20, 32));
     gfx_ring(mx, my, mw, mh, 24.0f, 1.5f, RGBA(148, 163, 184, 72));

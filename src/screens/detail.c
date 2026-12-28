@@ -3,10 +3,13 @@
 #include "core/cw.h"
 #include "core/ep_watched.h"
 #include "core/keys.h"
+#include "core/net.h"
 #include "core/streams.h"
 #include "core/stremio.h"
 #include "core/tmdb.h"
+#include "core/video.h"
 #include "core/xtream.h"
+#include "cJSON.h"
 #include "platform/plat.h"
 #include "screens/browser.h"
 #include "screens/player.h"
@@ -23,8 +26,10 @@
 #define CANVAS_BG  RGB(11, 14, 22)
 #define EP_ROW_H   104.0f
 #define EP_CARD_H  90.0f
-#define EP_VIEW_Y  508.0f
-#define EP_VIEW_H  536.0f
+#define EP_VIEW_Y  520.0f
+#define EP_VIEW_H  524.0f
+
+extern const char *streams_last_notice(void);
 
 static void draw_focus_frame(float x, float y, float w, float h, float r) {
   gfx_ring_out(x - 3.0f, y - 3.0f, w + 6.0f, h + 6.0f, r + 3.0f, 5.0f, RGBA(0, 229, 255, 72));
@@ -53,8 +58,115 @@ static int spLoading = 0;
 static int spPending = 0;
 static int spIdx = 0;
 static int spScroll = 0;
+static int spSeason = 0;
+static int spEpisode = 0;
+static int spUserMoved = 0;
+static unsigned spGen = 0;
+static char spEpTitle[192];
+static char lastBingeGroup[128];
+static char lastBingeItemKey[192];
 static StreamCandidate spList[STREAMS_MAX];
 static int spCount = 0;
+static OtvSubtitle spAddonSubs[OTV_SUB_MAX];
+static int spAddonSubsCount = 0;
+
+/* Catalog series state (TMDB TV & Stremio series meta) */
+static int  seriesIsCatalog = 0;
+static int  seriesTmdbId = 0;
+static char seriesImdbId[32];
+static int  seriesSeasonLoaded[64];
+static int  seriesSeasonLoading[64];
+
+static void sanitize_tsv_field(const char *src, char *dst, size_t cap) {
+  if (!dst || cap == 0) return;
+  size_t j = 0;
+  if (src) {
+    for (size_t i = 0; src[i] && j + 1 < cap; i++) {
+      char c = src[i];
+      if (c == '\t' || c == '\r' || c == '\n') c = ' ';
+      dst[j++] = c;
+    }
+  }
+  dst[j] = 0;
+}
+
+static void sanitize_hdr_field(const char *src, char *dst, size_t cap) {
+  if (!dst || cap == 0) return;
+  size_t j = 0;
+  if (src) {
+    for (size_t i = 0; src[i] && j + 1 < cap; i++) {
+      char c = src[i];
+      if (c == '\r' || c == '\n') continue;
+      dst[j++] = c;
+    }
+  }
+  dst[j] = 0;
+}
+
+static int append_sub_line(char *buf, size_t cap, size_t *pos, const OtvSubtitle *sub,
+                           const char **seenUrls, int *seenCount, int seenMax) {
+  if (!sub || !sub->url[0] || !buf || !pos || *pos >= cap) return 0;
+  for (int i = 0; i < *seenCount; i++) {
+    if (seenUrls[i] && strcmp(seenUrls[i], sub->url) == 0) return 0;
+  }
+  char id[64], url[OTV_URL_MAX], lang[16], label[64];
+  sanitize_tsv_field(sub->id, id, sizeof id);
+  sanitize_tsv_field(sub->url, url, sizeof url);
+  sanitize_tsv_field(sub->lang, lang, sizeof lang);
+  sanitize_tsv_field(sub->label, label, sizeof label);
+  if (!url[0]) return 0;
+  int n = snprintf(buf + *pos, cap - *pos, "%s\t%s\t%s\t%s\n", id, url, lang, label);
+  if (n <= 0 || (size_t)n >= cap - *pos) return 0;
+  *pos += (size_t)n;
+  if (*seenCount < seenMax) seenUrls[(*seenCount)++] = sub->url;
+  return 1;
+}
+
+static void apply_stream_launch_params(const StreamCandidate *sc) {
+  static char hdrBuf[OTV_PROXY_HEADER_MAX * 336];
+  hdrBuf[0] = 0;
+  if (sc && sc->nProxyHeaders > 0) {
+    size_t pos = 0;
+    int lim = sc->nProxyHeaders < OTV_PROXY_HEADER_MAX ? sc->nProxyHeaders : OTV_PROXY_HEADER_MAX;
+    for (int i = 0; i < lim; i++) {
+      char k[64], v[256];
+      sanitize_hdr_field(sc->proxyHeaders[i].key, k, sizeof k);
+      sanitize_hdr_field(sc->proxyHeaders[i].val, v, sizeof v);
+      if (!k[0] || !v[0]) continue;
+      int n = snprintf(hdrBuf + pos, sizeof hdrBuf - pos, "%s: %s\n", k, v);
+      if (n <= 0 || (size_t)n >= sizeof hdrBuf - pos) break;
+      pos += (size_t)n;
+    }
+  }
+  video_set_proxy_headers(hdrBuf);
+
+  static char subsBuf[OTV_SUB_MAX * (OTV_URL_MAX + 160)];
+  subsBuf[0] = 0;
+  const char *seenUrls[OTV_SUB_MAX * 2];
+  int seenCount = 0;
+  size_t pos = 0;
+  if (sc && sc->nsubs > 0) {
+    int lim = sc->nsubs < OTV_SUB_MAX ? sc->nsubs : OTV_SUB_MAX;
+    for (int i = 0; i < lim; i++) {
+      append_sub_line(subsBuf, sizeof subsBuf, &pos, &sc->subs[i], seenUrls, &seenCount, OTV_SUB_MAX * 2);
+    }
+  }
+  for (int i = 0; i < spAddonSubsCount; i++) {
+    append_sub_line(subsBuf, sizeof subsBuf, &pos, &spAddonSubs[i], seenUrls, &seenCount, OTV_SUB_MAX * 2);
+  }
+  video_set_ext_subs(subsBuf);
+}
+
+static void on_addon_subs(int ok, const char *err, const OtvSubtitle *subs, int count, void *ud) {
+  (void)err;
+  if ((unsigned)(uintptr_t)ud != spGen) return;
+  if (!ok || !subs || count <= 0) return;
+  int lim = count < OTV_SUB_MAX ? count : OTV_SUB_MAX;
+  for (int i = 0; i < lim; i++) {
+    spAddonSubs[i] = subs[i];
+  }
+  spAddonSubsCount = lim;
+}
 
 static void on_streams_update(const StreamCandidate *items, int count, int pending, void *ud) {
   (void)ud;
@@ -62,38 +174,81 @@ static void on_streams_update(const StreamCandidate *items, int count, int pendi
   for (int i = 0; i < spCount; i++) spList[i] = items[i];
   spPending = pending;
   spLoading = (pending > 0);
+  if (!spUserMoved && lastBingeGroup[0] && spCount > 0) {
+    for (int i = 0; i < spCount; i++) {
+      if (spList[i].bingeGroup[0] && strcmp(spList[i].bingeGroup, lastBingeGroup) == 0) {
+        spIdx = i;
+        if (spIdx < spScroll) spScroll = spIdx;
+        else if (spIdx >= spScroll + 6) spScroll = spIdx - 5;
+        return;
+      }
+    }
+  }
   if (spIdx >= spCount) spIdx = spCount > 0 ? spCount - 1 : 0;
 }
 
-static void open_stream_picker(void) {
+static void open_stream_picker_for(int season, int episode, const char *epTitle) {
   if (stremio_stream_addon_count() <= 0) {
     toast("Sign in & sync Stremio addons in Settings > Account & Sync", 2800, "STREMIO");
     return;
   }
+  spGen++;
   spOpen = 1;
   spLoading = 1;
   spPending = 1;
   spIdx = 0;
   spScroll = 0;
+  spUserMoved = 0;
   spCount = 0;
+  spAddonSubsCount = 0;
+  spSeason = season;
+  spEpisode = episode;
+  snprintf(spEpTitle, sizeof spEpTitle, "%s", epTitle ? epTitle : "");
 
   if (catalog_is_item(&curItem)) {
     char ctype[24], cid[128];
     catalog_item_id(&curItem, ctype, sizeof ctype, cid, sizeof cid);
-    if (strncmp(curItem.tvgId, "tmdb:", 5) == 0) {
-      int tid = atoi(cid);
-      if (curItem.isSeries) streams_fetch_tmdb_series(tid, 1, 1, on_streams_update, NULL);
-      else streams_fetch_tmdb_movie(tid, on_streams_update, NULL);
+    if (curItem.isSeries) {
+      int s = season > 0 ? season : 1;
+      int e = episode > 0 ? episode : 1;
+      if (seriesImdbId[0]) {
+        if (stremio_subtitle_addon_count() > 0)
+          stremio_fetch_subtitles("series", seriesImdbId, s, e, on_addon_subs, (void *)(uintptr_t)spGen);
+        streams_fetch("series", seriesImdbId, s, e, on_streams_update, NULL);
+        return;
+      }
+      if (strncmp(curItem.tvgId, "tmdb:", 5) == 0) {
+        streams_fetch_tmdb_series(atoi(cid), s, e, on_streams_update, NULL);
+        return;
+      }
+      if (stremio_subtitle_addon_count() > 0)
+        stremio_fetch_subtitles("series", cid, s, e, on_addon_subs, (void *)(uintptr_t)spGen);
+      streams_fetch("series", cid, s, e, on_streams_update, NULL);
       return;
     }
-    if (curItem.isSeries) streams_fetch("series", cid, 1, 1, on_streams_update, NULL);
-    else streams_fetch(ctype[0] ? ctype : "movie", cid, 0, 0, on_streams_update, NULL);
+    if (strncmp(curItem.tvgId, "tmdb:", 5) == 0) {
+      streams_fetch_tmdb_movie(atoi(cid), on_streams_update, NULL);
+      return;
+    }
+    const char *mt = ctype[0] ? ctype : "movie";
+    if (stremio_subtitle_addon_count() > 0)
+      stremio_fetch_subtitles(mt, cid, 0, 0, on_addon_subs, (void *)(uintptr_t)spGen);
+    streams_fetch(mt, cid, 0, 0, on_streams_update, NULL);
     return;
   }
   /* Fallback: if TMDB returned an imdbId for an IPTV movie/series */
   if (hasTmdb && tmdbDet.imdbId[0]) {
-    if (curItem.isSeries) streams_fetch("series", tmdbDet.imdbId, 1, 1, on_streams_update, NULL);
-    else streams_fetch("movie", tmdbDet.imdbId, 0, 0, on_streams_update, NULL);
+    if (curItem.isSeries) {
+      int s = season > 0 ? season : 1;
+      int e = episode > 0 ? episode : 1;
+      if (stremio_subtitle_addon_count() > 0)
+        stremio_fetch_subtitles("series", tmdbDet.imdbId, s, e, on_addon_subs, (void *)(uintptr_t)spGen);
+      streams_fetch("series", tmdbDet.imdbId, s, e, on_streams_update, NULL);
+    } else {
+      if (stremio_subtitle_addon_count() > 0)
+        stremio_fetch_subtitles("movie", tmdbDet.imdbId, 0, 0, on_addon_subs, (void *)(uintptr_t)spGen);
+      streams_fetch("movie", tmdbDet.imdbId, 0, 0, on_streams_update, NULL);
+    }
     return;
   }
   spLoading = 0;
@@ -101,10 +256,14 @@ static void open_stream_picker(void) {
   toast("No IMDb / catalog ID found for stream lookup", 2400, "STREAMS");
 }
 
+static void open_stream_picker(void) {
+  open_stream_picker_for(0, 0, NULL);
+}
+
 static void draw_stream_picker(void) {
   gfx_rect(0.0f, 0.0f, SB_W, SB_H, RGBA(4, 7, 13, 210));
   float mw = 960.0f, mh = 680.0f;
-  float mx = NAV_RAIL_W + (SB_W - NAV_RAIL_W - mw) * 0.5f;
+  float mx = (SB_W - mw) * 0.5f;
   float my = (SB_H - mh) * 0.5f;
   gfx_rrect(mx, my, mw, mh, 24.0f, RGB(15, 20, 32));
   gfx_ring(mx, my, mw, mh, 24.0f, 1.5f, RGBA(148, 163, 184, 65));
@@ -114,13 +273,24 @@ static void draw_stream_picker(void) {
   if (spLoading) snprintf(sub, sizeof sub, "Querying synced addons... (%d found)", spCount);
   else snprintf(sub, sizeof sub, "%d direct HTTPS stream%s", spCount, spCount == 1 ? "" : "s");
   text_draw(sub, mx + mw - 36.0f, my + 38.0f, 17, 600, FOCUS_CYAN, 0, 0, ALIGN_RIGHT);
-  text_draw(curItem.title, mx + 36.0f, my + 68.0f, 18, 500, RGBA(148, 163, 184, 220), 0, mw - 72.0f, ALIGN_LEFT);
+  char itemSub[384];
+  if (spSeason > 0 && spEpisode > 0) {
+    if (spEpTitle[0]) snprintf(itemSub, sizeof itemSub, "%s  ·  S%02dE%02d — %s", curItem.title, spSeason, spEpisode, spEpTitle);
+    else snprintf(itemSub, sizeof itemSub, "%s  ·  S%02dE%02d", curItem.title, spSeason, spEpisode);
+  } else {
+    snprintf(itemSub, sizeof itemSub, "%s", curItem.title);
+  }
+  text_draw(itemSub, mx + 36.0f, my + 68.0f, 18, 500, RGBA(148, 163, 184, 220), 0, mw - 72.0f, ALIGN_LEFT);
   gfx_rect(mx + 36.0f, my + 104.0f, mw - 72.0f, 1.0f, RGBA(148, 163, 184, 42));
 
   if (spCount == 0) {
+    const char *notice = streams_last_notice();
     const char *msg = spLoading ? "Searching your Stremio stream addons..."
-                                : "No direct HTTPS streams returned. Check Settings > Account & Sync.";
-    text_draw(msg, mx + mw * 0.5f, my + mh * 0.5f - 10.0f, 20, 600, RGBA(203, 213, 225, 210), 0, mw - 120.0f, ALIGN_CENTER);
+                    : (notice && notice[0]) ? notice
+                    : "No direct HTTPS streams returned. Check Settings > Account & Sync.";
+    text_draw_wrapped(msg, mx + mw * 0.5f, my + mh * 0.5f - 24.0f, mw - 140.0f, 3,
+                      20, 600, (notice && notice[0] && !spLoading) ? RGB(251, 191, 36) : RGBA(203, 213, 225, 210),
+                      0, ALIGN_CENTER, 30.0f);
   } else {
     int vis = 6;
     float ry0 = my + 124.0f, rh = 72.0f, rg = 10.0f;
@@ -188,12 +358,98 @@ static int epCol = 0; /* Series ep row: 0 = Play Episode, 1 = Toggle Watched */
 static int btnIdx = 0;
 static int castIdx = 0;
 
+static int cmp_season_num(const void *a, const void *b) {
+  const OtvSeason *sa = (const OtvSeason *)a;
+  const OtvSeason *sb = (const OtvSeason *)b;
+  /* Put Season 0 (Specials) after regular seasons */
+  int ka = (sa->seasonNum == 0) ? 9999 : sa->seasonNum;
+  int kb = (sb->seasonNum == 0) ? 9999 : sb->seasonNum;
+  return ka - kb;
+}
+
+static int cmp_ep_num(const void *a, const void *b) {
+  const OtvEpisode *ea = (const OtvEpisode *)a;
+  const OtvEpisode *eb = (const OtvEpisode *)b;
+  return ea->epNum - eb->epNum;
+}
+
+static OtvSeason *series_ensure_season(OtvSeriesInfo *info, int seasonNum) {
+  for (int i = 0; i < info->nseasons; i++) {
+    if (info->seasons[i].seasonNum == seasonNum) return &info->seasons[i];
+  }
+  OtvSeason *ns = realloc(info->seasons, (size_t)(info->nseasons + 1) * sizeof(OtvSeason));
+  if (!ns) return NULL;
+  info->seasons = ns;
+  OtvSeason *sn = &info->seasons[info->nseasons++];
+  memset(sn, 0, sizeof *sn);
+  sn->seasonNum = seasonNum;
+  return sn;
+}
+
+static void series_add_ep(OtvSeason *sn, int seasonNum, int epNum, const char *id,
+                          const char *title, const char *duration, const char *thumb,
+                          const char *streamKey) {
+  if (!sn) return;
+  OtvEpisode *ne = realloc(sn->eps, (size_t)(sn->count + 1) * sizeof(OtvEpisode));
+  if (!ne) return;
+  sn->eps = ne;
+  OtvEpisode *ep = &sn->eps[sn->count++];
+  memset(ep, 0, sizeof *ep);
+  ep->season = seasonNum;
+  ep->epNum = epNum;
+  if (id && *id) snprintf(ep->id, sizeof ep->id, "%s", id);
+  if (title && *title) snprintf(ep->title, sizeof ep->title, "%s", title);
+  else snprintf(ep->title, sizeof ep->title, "Episode %d", epNum);
+  if (duration && *duration) snprintf(ep->duration, sizeof ep->duration, "%s", duration);
+  if (thumb && *thumb) snprintf(ep->thumb, sizeof ep->thumb, "%s", thumb);
+  if (streamKey && *streamKey) snprintf(ep->streamUrl, sizeof ep->streamUrl, "%s", streamKey);
+}
+
+static void series_sort_all(OtvSeriesInfo *info) {
+  if (!info || info->nseasons <= 0) return;
+  qsort(info->seasons, (size_t)info->nseasons, sizeof(OtvSeason), cmp_season_num);
+  for (int i = 0; i < info->nseasons; i++) {
+    if (info->seasons[i].count > 1) {
+      qsort(info->seasons[i].eps, (size_t)info->seasons[i].count, sizeof(OtvEpisode), cmp_ep_num);
+    }
+  }
+}
+
+static void series_focus_first_unwatched(void) {
+  seasonIdx = 0;
+  epIdx = 0;
+  epCol = 0;
+  epScrollY = 0.0f;
+  epTargetScrollY = 0.0f;
+  for (int s = 0; s < serInfo.nseasons; s++) {
+    const OtvSeason *sn = &serInfo.seasons[s];
+    int found = 0;
+    for (int e = 0; e < sn->count; e++) {
+      if (!ep_is_watched(sn->eps[e].streamUrl)) {
+        seasonIdx = s;
+        epIdx = e;
+        found = 1;
+        break;
+      }
+    }
+    if (found) break;
+  }
+  float y = epIdx * EP_ROW_H, viewH = EP_VIEW_H;
+  if (y - epTargetScrollY > viewH - EP_ROW_H) epTargetScrollY = y - (viewH - EP_ROW_H);
+  if (epTargetScrollY < 0.0f) epTargetScrollY = 0.0f;
+  epScrollY = epTargetScrollY;
+}
+
 static void on_tmdb_loaded(const TmdbMovieDetails *det, void *ud) {
   if ((unsigned)(uintptr_t)ud != detailGen) return;
   loadingTmdb = 0;
   if (det && det->id > 0) {
+    char keptImdb[32];
+    snprintf(keptImdb, sizeof keptImdb, "%s", seriesImdbId);
     tmdbDet = *det;
     hasTmdb = 1;
+    if (!tmdbDet.imdbId[0] && keptImdb[0]) snprintf(tmdbDet.imdbId, sizeof tmdbDet.imdbId, "%s", keptImdb);
+    if (!seriesImdbId[0] && tmdbDet.imdbId[0]) snprintf(seriesImdbId, sizeof seriesImdbId, "%s", tmdbDet.imdbId);
   }
 }
 
@@ -211,38 +467,306 @@ static void on_series_loaded(int ok, const char *err, OtvSeriesInfo *info, void 
   if (ok && info) {
     serInfo = *info;
     hasSerInfo = 1;
-    seasonIdx = 0;
-    epIdx = 0;
-    epCol = 0;
-    epScrollY = 0.0f;
-    epTargetScrollY = 0.0f;
-    for (int s = 0; s < serInfo.nseasons; s++) {
-      const OtvSeason *sn = &serInfo.seasons[s];
-      int found = 0;
-      for (int e = 0; e < sn->count; e++) {
-        if (!ep_is_watched(sn->eps[e].streamUrl)) {
-          seasonIdx = s;
-          epIdx = e;
-          found = 1;
-          break;
-        }
-      }
-      if (found) break;
-    }
-    {
-      float y = epIdx * EP_ROW_H, viewH = EP_VIEW_H;
-      if (y - epTargetScrollY > viewH - EP_ROW_H) epTargetScrollY = y - (viewH - EP_ROW_H);
-      if (epTargetScrollY < 0.0f) epTargetScrollY = 0.0f;
-      epScrollY = epTargetScrollY;
-    }
+    series_focus_first_unwatched();
   } else if (info) {
     otv_series_info_free(info);
   }
 }
 
+/* ---- TMDB TV Series Seasons & Episodes Loader ---- */
+typedef struct {
+  unsigned gen;
+  int      seasonNum;
+  int      seasonPos;
+} TmdbSeasonCtx;
+
+static void on_tmdb_season_loaded(int st, const unsigned char *body, size_t len, void *ud) {
+  (void)len;
+  TmdbSeasonCtx *sc = ud;
+  unsigned gen = sc->gen;
+  int sNum = sc->seasonNum;
+  int sPos = sc->seasonPos;
+  free(sc);
+
+  if (gen != detailGen) return;
+  if (sPos >= 0 && sPos < 64) seriesSeasonLoading[sPos] = 0;
+  if (st < 200 || st >= 300 || !body || !hasSerInfo) return;
+
+  OtvSeason *sn = NULL;
+  for (int i = 0; i < serInfo.nseasons; i++) {
+    if (serInfo.seasons[i].seasonNum == sNum) { sn = &serInfo.seasons[i]; break; }
+  }
+  if (!sn) return;
+  if (sn->eps) { free(sn->eps); sn->eps = NULL; sn->count = 0; }
+
+  cJSON *j = net_json(body);
+  const cJSON *eps = j ? cJSON_GetObjectItem(j, "episodes") : NULL;
+  if (cJSON_IsArray(eps)) {
+    const cJSON *el;
+    cJSON_ArrayForEach(el, eps) {
+      const cJSON *en = cJSON_GetObjectItem(el, "episode_number");
+      int epNum = cJSON_IsNumber(en) ? (int)en->valuedouble : (sn->count + 1);
+      const cJSON *nm = cJSON_GetObjectItem(el, "name");
+      const cJSON *rt = cJSON_GetObjectItem(el, "runtime");
+      const cJSON *sp = cJSON_GetObjectItem(el, "still_path");
+
+      char dur[32] = "";
+      if (cJSON_IsNumber(rt) && rt->valuedouble > 0) snprintf(dur, sizeof dur, "%d min", (int)rt->valuedouble);
+      char thumb[512] = "";
+      if (cJSON_IsString(sp) && sp->valuestring[0] == '/') {
+        snprintf(thumb, sizeof thumb, "https://image.tmdb.org/t/p/w300%s", sp->valuestring);
+      }
+      char skey[160], idBuf[32];
+      if (seriesImdbId[0]) {
+        snprintf(skey, sizeof skey, "stremio:series:%s:%d:%d", seriesImdbId, sNum, epNum);
+        snprintf(idBuf, sizeof idBuf, "%s:%d:%d", seriesImdbId, sNum, epNum);
+      } else {
+        snprintf(skey, sizeof skey, "stremio:series:tmdb%d:%d:%d", seriesTmdbId, sNum, epNum);
+        snprintf(idBuf, sizeof idBuf, "%d:%d", sNum, epNum);
+      }
+      series_add_ep(sn, sNum, epNum, idBuf, cJSON_IsString(nm) ? nm->valuestring : "", dur, thumb, skey);
+    }
+    if (sn->count > 1) qsort(sn->eps, (size_t)sn->count, sizeof(OtvEpisode), cmp_ep_num);
+  }
+  if (j) net_json_free(j);
+  if (sPos >= 0 && sPos < 64) seriesSeasonLoaded[sPos] = 1;
+  loadingSeries = 0;
+  if (seasonIdx == sPos && epIdx >= sn->count) epIdx = 0;
+}
+
+static void fetch_tmdb_season(int tmdbId, int sPos, int seasonNum, unsigned gen) {
+  const char *key = tmdb_api_key();
+  if (!key || !*key || tmdbId <= 0 || sPos < 0 || sPos >= 64) return;
+  if (seriesSeasonLoaded[sPos] || seriesSeasonLoading[sPos]) return;
+  seriesSeasonLoading[sPos] = 1;
+  TmdbSeasonCtx *sc = calloc(1, sizeof *sc);
+  sc->gen = gen;
+  sc->seasonNum = seasonNum;
+  sc->seasonPos = sPos;
+  char url[512];
+  snprintf(url, sizeof url, "https://api.themoviedb.org/3/tv/%d/season/%d?api_key=%s", tmdbId, seasonNum, key);
+  net_get_timeout(url, 12000, on_tmdb_season_loaded, sc);
+}
+
+static void on_tmdb_tv_info(int st, const unsigned char *body, size_t len, void *ud) {
+  (void)len;
+  unsigned gen = (unsigned)(uintptr_t)ud;
+  if (gen != detailGen) return;
+  if (st < 200 || st >= 300 || !body) {
+    loadingSeries = 0;
+    return;
+  }
+  cJSON *j = net_json(body);
+  if (!j) { loadingSeries = 0; return; }
+
+  const cJSON *ext = cJSON_GetObjectItem(j, "external_ids");
+  const cJSON *eim = ext ? cJSON_GetObjectItem(ext, "imdb_id") : NULL;
+  if (cJSON_IsString(eim) && *eim->valuestring) {
+    snprintf(seriesImdbId, sizeof seriesImdbId, "%s", eim->valuestring);
+    if (hasTmdb && !tmdbDet.imdbId[0]) snprintf(tmdbDet.imdbId, sizeof tmdbDet.imdbId, "%s", eim->valuestring);
+  }
+
+  if (hasSerInfo) { otv_series_info_free(&serInfo); hasSerInfo = 0; }
+  memset(&serInfo, 0, sizeof serInfo);
+  memset(seriesSeasonLoaded, 0, sizeof seriesSeasonLoaded);
+  memset(seriesSeasonLoading, 0, sizeof seriesSeasonLoading);
+
+  const cJSON *nm = cJSON_GetObjectItem(j, "name");
+  const cJSON *ov = cJSON_GetObjectItem(j, "overview");
+  const cJSON *bp = cJSON_GetObjectItem(j, "backdrop_path");
+  if (cJSON_IsString(nm)) snprintf(serInfo.title, sizeof serInfo.title, "%s", nm->valuestring);
+  if (cJSON_IsString(ov)) snprintf(serInfo.plot, sizeof serInfo.plot, "%s", ov->valuestring);
+  if (cJSON_IsString(bp) && bp->valuestring[0] == '/') {
+    snprintf(serInfo.backdrop, sizeof serInfo.backdrop, "https://image.tmdb.org/t/p/w1280%s", bp->valuestring);
+  }
+
+  const cJSON *seasons = cJSON_GetObjectItem(j, "seasons");
+  if (cJSON_IsArray(seasons)) {
+    const cJSON *s;
+    int hasRegular = 0;
+    cJSON_ArrayForEach(s, seasons) {
+      const cJSON *sn = cJSON_GetObjectItem(s, "season_number");
+      if (cJSON_IsNumber(sn) && (int)sn->valuedouble > 0) hasRegular = 1;
+    }
+    cJSON_ArrayForEach(s, seasons) {
+      if (serInfo.nseasons >= 64) break;
+      const cJSON *sn = cJSON_GetObjectItem(s, "season_number");
+      const cJSON *ec = cJSON_GetObjectItem(s, "episode_count");
+      if (!cJSON_IsNumber(sn)) continue;
+      int sNum = (int)sn->valuedouble;
+      if (hasRegular && sNum <= 0) continue;
+      if (cJSON_IsNumber(ec) && (int)ec->valuedouble <= 0) continue;
+      series_ensure_season(&serInfo, sNum);
+    }
+  }
+  net_json_free(j);
+
+  if (serInfo.nseasons > 0) {
+    qsort(serInfo.seasons, (size_t)serInfo.nseasons, sizeof(OtvSeason), cmp_season_num);
+    hasSerInfo = 1;
+    seasonIdx = 0;
+    epIdx = 0;
+    epCol = 0;
+    fetch_tmdb_season(seriesTmdbId, 0, serInfo.seasons[0].seasonNum, gen);
+  } else {
+    loadingSeries = 0;
+  }
+}
+
+/* ---- Stremio Series Meta Loader (with Cinemeta fallback for tt* IDs) ---- */
+typedef struct {
+  unsigned gen;
+  char     cid[128];
+  int      triedCinemeta;
+} StremioMetaCtx;
+
+static void on_stremio_meta(int st, const unsigned char *body, size_t len, void *ud) {
+  (void)len;
+  StremioMetaCtx *mc = ud;
+  unsigned gen = mc->gen;
+  char cid[128];
+  snprintf(cid, sizeof cid, "%s", mc->cid);
+  int triedCinemeta = mc->triedCinemeta;
+  free(mc);
+
+  if (gen != detailGen) return;
+
+  int parsedEps = 0;
+  if (st >= 200 && st < 300 && body) {
+    cJSON *j = net_json(body);
+    const cJSON *m = j ? cJSON_GetObjectItem(j, "meta") : NULL;
+    if (cJSON_IsObject(m)) {
+      OtvSeriesInfo info;
+      memset(&info, 0, sizeof info);
+      const cJSON *nm = cJSON_GetObjectItem(m, "name");
+      const cJSON *ds = cJSON_GetObjectItem(m, "description");
+      const cJSON *bg = cJSON_GetObjectItem(m, "background");
+      const cJSON *im = cJSON_GetObjectItem(m, "imdb_id");
+      if (cJSON_IsString(nm)) snprintf(info.title, sizeof info.title, "%s", nm->valuestring);
+      if (cJSON_IsString(ds)) snprintf(info.plot, sizeof info.plot, "%s", ds->valuestring);
+      if (cJSON_IsString(bg)) snprintf(info.backdrop, sizeof info.backdrop, "%s", bg->valuestring);
+      if (cJSON_IsString(im) && *im->valuestring && !seriesImdbId[0]) {
+        snprintf(seriesImdbId, sizeof seriesImdbId, "%s", im->valuestring);
+      }
+
+      const cJSON *vids = cJSON_GetObjectItem(m, "videos");
+      if (cJSON_IsArray(vids)) {
+        const cJSON *v;
+        cJSON_ArrayForEach(v, vids) {
+          const cJSON *sj = cJSON_GetObjectItem(v, "season");
+          const cJSON *ej = cJSON_GetObjectItem(v, "episode");
+          if (!ej) ej = cJSON_GetObjectItem(v, "number");
+          int sNum = cJSON_IsNumber(sj) ? (int)sj->valuedouble : 1;
+          int eNum = cJSON_IsNumber(ej) ? (int)ej->valuedouble : 0;
+          if (eNum <= 0) continue;
+          const cJSON *vidId = cJSON_GetObjectItem(v, "id");
+          const cJSON *vt = cJSON_GetObjectItem(v, "title");
+          if (!vt) vt = cJSON_GetObjectItem(v, "name");
+          const cJSON *th = cJSON_GetObjectItem(v, "thumbnail");
+          char skey[160], idBuf[32];
+          snprintf(skey, sizeof skey, "stremio:series:%s:%d:%d", cid, sNum, eNum);
+          if (cJSON_IsString(vidId) && *vidId->valuestring) snprintf(idBuf, sizeof idBuf, "%s", vidId->valuestring);
+          else snprintf(idBuf, sizeof idBuf, "%s:%d:%d", cid, sNum, eNum);
+          OtvSeason *sn = series_ensure_season(&info, sNum);
+          series_add_ep(sn, sNum, eNum, idBuf,
+                        cJSON_IsString(vt) ? vt->valuestring : "", "",
+                        cJSON_IsString(th) ? th->valuestring : "", skey);
+          parsedEps++;
+        }
+      }
+
+      if (parsedEps > 0) {
+        series_sort_all(&info);
+        if (hasSerInfo) { otv_series_info_free(&serInfo); hasSerInfo = 0; }
+        serInfo = info;
+        hasSerInfo = 1;
+        for (int i = 0; i < serInfo.nseasons && i < 64; i++) seriesSeasonLoaded[i] = 1;
+        loadingSeries = 0;
+        series_focus_first_unwatched();
+        net_json_free(j);
+        return;
+      }
+      otv_series_info_free(&info);
+    }
+    if (j) net_json_free(j);
+  }
+
+  if (!triedCinemeta && strncmp(cid, "tt", 2) == 0) {
+    StremioMetaCtx *fb = calloc(1, sizeof *fb);
+    fb->gen = gen;
+    snprintf(fb->cid, sizeof fb->cid, "%s", cid);
+    fb->triedCinemeta = 1;
+    char url[512];
+    snprintf(url, sizeof url, "https://v3-cinemeta.strem.io/meta/series/%s.json", cid);
+    net_get_timeout(url, 12000, on_stremio_meta, fb);
+    return;
+  }
+  loadingSeries = 0;
+}
+
+static void fetch_stremio_series_meta(const char *tvgId, const char *cid, unsigned gen) {
+  if (!cid || !*cid) { loadingSeries = 0; return; }
+  /* tvgId format: "stremio:series:<addonName>" */
+  const char *addonName = "";
+  if (tvgId && strncmp(tvgId, "stremio:series:", 15) == 0) addonName = tvgId + 15;
+
+  const char *baseUrl = NULL;
+  const char *query = NULL;
+  if (addonName[0]) {
+    int na = stremio_addon_count();
+    for (int i = 0; i < na; i++) {
+      const StremioAddon *a = stremio_addon_get(i);
+      if (a && a->hasMeta && (strcasecmp(a->name, addonName) == 0 || strcasecmp(a->id, addonName) == 0)) {
+        baseUrl = a->baseUrl;
+        query = a->query;
+        break;
+      }
+    }
+    if (!baseUrl) {
+      int nc = stremio_catalog_count();
+      for (int i = 0; i < nc; i++) {
+        const StremioCatalog *sc = stremio_catalog_get(i);
+        if (sc && strcasecmp(sc->addonName, addonName) == 0) {
+          baseUrl = sc->baseUrl;
+          query = sc->query;
+          break;
+        }
+      }
+    }
+  }
+
+  StremioMetaCtx *mc = calloc(1, sizeof *mc);
+  mc->gen = gen;
+  snprintf(mc->cid, sizeof mc->cid, "%s", cid);
+
+  char url[2560];
+  if (baseUrl) {
+    char path[384];
+    snprintf(path, sizeof path, "/meta/series/%s.json", cid);
+    stremio_build_url(baseUrl, query, path, url, sizeof url);
+    mc->triedCinemeta = (strstr(baseUrl, "cinemeta") != NULL);
+  } else if (strncmp(cid, "tt", 2) == 0) {
+    snprintf(url, sizeof url, "https://v3-cinemeta.strem.io/meta/series/%s.json", cid);
+    mc->triedCinemeta = 1;
+  } else {
+    free(mc);
+    loadingSeries = 0;
+    return;
+  }
+  net_get_timeout(url, 12000, on_stremio_meta, mc);
+}
+
 static void detail_enter(const void *params) {
   detailGen++;
   if (params) curItem = *(const OtvItem *)params;
+  {
+    char itemKey[192];
+    snprintf(itemKey, sizeof itemKey, "%s|%s|%ld", curItem.title, curItem.tvgId, curItem.seriesId);
+    if (strcmp(itemKey, lastBingeItemKey) != 0) {
+      snprintf(lastBingeItemKey, sizeof lastBingeItemKey, "%s", itemKey);
+      lastBingeGroup[0] = 0;
+    }
+  }
   memset(&tmdbDet, 0, sizeof tmdbDet);
   hasTmdb = 0;
   loadingTmdb = 0;
@@ -251,6 +775,15 @@ static void detail_enter(const void *params) {
     hasSerInfo = 0;
   }
   loadingSeries = 0;
+  seriesIsCatalog = catalog_is_item(&curItem);
+  seriesTmdbId = 0;
+  seriesImdbId[0] = 0;
+  memset(seriesSeasonLoaded, 0, sizeof seriesSeasonLoaded);
+  memset(seriesSeasonLoading, 0, sizeof seriesSeasonLoading);
+  spOpen = 0;
+  spSeason = 0;
+  spEpisode = 0;
+  spEpTitle[0] = 0;
   focusRow = 0;
   btnIdx = 0;
   castIdx = 0;
@@ -266,6 +799,30 @@ static void detail_enter(const void *params) {
     /* Strip episode suffix (" - S01E02") if arriving from Continue Watching so TMDB & title match */
     char *epSep = strstr(curItem.title, " - S");
     if (epSep && epSep > curItem.title) *epSep = 0;
+
+    if (seriesIsCatalog) {
+      char ctype[24], cid[128];
+      catalog_item_id(&curItem, ctype, sizeof ctype, cid, sizeof cid);
+      loadingTmdb = 1;
+      if (strncmp(curItem.tvgId, "tmdb:", 5) == 0) {
+        seriesTmdbId = atoi(cid);
+        const char *key = tmdb_api_key();
+        if (key && *key && seriesTmdbId > 0) {
+          loadingSeries = 1;
+          char url[512];
+          snprintf(url, sizeof url, "https://api.themoviedb.org/3/tv/%d?api_key=%s&append_to_response=external_ids",
+                   seriesTmdbId, key);
+          net_get_timeout(url, 12000, on_tmdb_tv_info, (void *)(uintptr_t)detailGen);
+        }
+      } else {
+        if (strncmp(cid, "tt", 2) == 0) snprintf(seriesImdbId, sizeof seriesImdbId, "%s", cid);
+        loadingSeries = 1;
+        fetch_stremio_series_meta(curItem.tvgId, cid, detailGen);
+      }
+      tmdb_fetch_series(curItem.title, yr, lang, on_tmdb_loaded, (void *)(uintptr_t)detailGen);
+      return;
+    }
+
     /* Fallback for older CW entries saved before seriesId persistence: resolve via search pool */
     if (curItem.seriesId <= 0) {
       const OtvItem *pool[8192];
@@ -302,18 +859,21 @@ static int detail_key(int k) {
   if (spOpen) {
     if (k == K_BACK) {
       streams_cancel();
+      stremio_cancel_subtitles();
       spOpen = 0;
       sound_play(SND_TAB);
       return 1;
     }
     if (k == K_UP && spIdx > 0) {
       spIdx--;
+      spUserMoved = 1;
       if (spIdx < spScroll) spScroll = spIdx;
       sound_focus();
       return 1;
     }
     if (k == K_DOWN && spIdx + 1 < spCount) {
       spIdx++;
+      spUserMoved = 1;
       if (spIdx >= spScroll + 6) spScroll = spIdx - 5;
       sound_focus();
       return 1;
@@ -321,13 +881,19 @@ static int detail_key(int k) {
     if (k == K_OK && spCount > 0 && spIdx < spCount) {
       const StreamCandidate *sc = &spList[spIdx];
       OtvItem playIt = curItem;
+      if (spSeason > 0 && spEpisode > 0) {
+        snprintf(playIt.title, sizeof playIt.title, "%.180s - S%02dE%02d", curItem.title, spSeason, spEpisode);
+      }
       snprintf(playIt.streamUrl, sizeof playIt.streamUrl, "%s", sc->url);
       snprintf(playIt.streams[0].url, sizeof playIt.streams[0].url, "%s", sc->url);
       playIt.nstreams = 1;
       playIt.activeStreamIdx = 0;
       playIt.isVod = !sc->isLive;
       playIt.isXtream = 0;
+      snprintf(lastBingeGroup, sizeof lastBingeGroup, "%s", sc->bingeGroup);
+      apply_stream_launch_params(sc);
       streams_cancel();
+      stremio_cancel_subtitles();
       spOpen = 0;
       player_play_item(&playIt, NULL, 0, 0);
       sound_play(SND_PLAY);
@@ -338,6 +904,7 @@ static int detail_key(int k) {
 
   if (k == K_BACK) {
     streams_cancel();
+    stremio_cancel_subtitles();
     app_back();
     return 1;
   }
@@ -349,11 +916,23 @@ static int detail_key(int k) {
     if (focusRow == 0) {
       if (k == K_UP) { topnav_focus((int)activeModeTab); return 1; }
       if (k == K_LEFT) {
-        if (seasonIdx > 0) { seasonIdx--; epIdx = 0; epCol = 0; epTargetScrollY = 0; sound_focus(); }
-        else { topnav_focus((int)activeModeTab); }
+        if (seasonIdx > 0) {
+          seasonIdx--; epIdx = 0; epCol = 0; epTargetScrollY = 0;
+          if (seriesIsCatalog && seriesTmdbId > 0 && hasSerInfo && seasonIdx < 64 && !seriesSeasonLoaded[seasonIdx]) {
+            fetch_tmdb_season(seriesTmdbId, seasonIdx, serInfo.seasons[seasonIdx].seasonNum, detailGen);
+          }
+          sound_focus();
+        }
         return 1;
       }
-      if (k == K_RIGHT && seasonIdx + 1 < ns) { seasonIdx++; epIdx = 0; epCol = 0; epTargetScrollY = 0; sound_focus(); return 1; }
+      if (k == K_RIGHT && seasonIdx + 1 < ns) {
+        seasonIdx++; epIdx = 0; epCol = 0; epTargetScrollY = 0;
+        if (seriesIsCatalog && seriesTmdbId > 0 && hasSerInfo && seasonIdx < 64 && !seriesSeasonLoaded[seasonIdx]) {
+          fetch_tmdb_season(seriesTmdbId, seasonIdx, serInfo.seasons[seasonIdx].seasonNum, detailGen);
+        }
+        sound_focus();
+        return 1;
+      }
       if (k == K_DOWN && ne > 0) { focusRow = 1; epIdx = 0; epCol = 0; epTargetScrollY = 0; sound_focus(); return 1; }
       if (k == K_OK && ne > 0) { focusRow = 1; sound_focus(); return 1; }
       return 1;
@@ -366,7 +945,6 @@ static int detail_key(int k) {
       if (k == K_RIGHT && epCol == 0) { epCol = 1; sound_focus(); return 1; }
       if (k == K_LEFT) {
         if (epCol == 1) { epCol = 0; sound_focus(); }
-        else { topnav_focus((int)activeModeTab); }
         return 1;
       }
       if (k == K_DOWN && epIdx + 1 < ne) {
@@ -390,7 +968,15 @@ static int detail_key(int k) {
           sound_play(SND_TOGGLE);
           return 1;
         }
+        if (seriesIsCatalog) {
+          const OtvEpisode *ep = &sn->eps[epIdx];
+          open_stream_picker_for(ep->season > 0 ? ep->season : sn->seasonNum, ep->epNum, ep->title);
+          sound_play(SND_PLAY);
+          return 1;
+        }
         player_set_series_id(curItem.seriesId);
+        video_set_proxy_headers("");
+        video_set_ext_subs("");
         player_play_episode_list(curItem.title, sn->eps, sn->count, epIdx, curItem.logo);
         sound_play(SND_PLAY);
         return 1;
@@ -406,7 +992,6 @@ static int detail_key(int k) {
     if (k == K_UP) { topnav_focus((int)activeModeTab); return 1; }
     if (k == K_LEFT) {
       if (btnIdx > 0) { btnIdx--; sound_focus(); }
-      else { topnav_focus((int)activeModeTab); }
       return 1;
     }
     if (k == K_RIGHT && btnIdx + 1 < nBtns) { btnIdx++; sound_focus(); return 1; }
@@ -419,14 +1004,20 @@ static int detail_key(int k) {
       }
       if (nBtns == 3) {
         if (btnIdx == 0) {
+          video_set_proxy_headers("");
+          video_set_ext_subs("");
           player_play_item_at(&curItem, NULL, 0, 0, cw->posSec);
         } else if (btnIdx == 1) {
+          video_set_proxy_headers("");
+          video_set_ext_subs("");
           player_play_item_at(&curItem, NULL, 0, 0, 0.0);
         } else {
           plat_play_external(curItem.streamUrl, curItem.title);
         }
       } else {
         if (btnIdx == 0) {
+          video_set_proxy_headers("");
+          video_set_ext_subs("");
           player_play_item(&curItem, NULL, 0, 0);
         } else {
           plat_play_external(curItem.streamUrl, curItem.title);
@@ -440,7 +1031,6 @@ static int detail_key(int k) {
     if (k == K_UP) { focusRow = 0; sound_focus(); return 1; }
     if (k == K_LEFT) {
       if (castIdx > 0) { castIdx--; sound_focus(); }
-      else { topnav_focus((int)activeModeTab); }
       return 1;
     }
     if (k == K_RIGHT && hasTmdb && castIdx + 1 < tmdbDet.ncast && castIdx < 7) { castIdx++; sound_focus(); return 1; }
@@ -477,8 +1067,8 @@ static void detail_draw(void) {
   gfx_rrect_v(0, SB_H * 0.24f, SB_W, SB_H * 0.76f, 0.0f, RGBA(11, 14, 22, 12), CANVAS_BG);
   gfx_rrect_v(0, 0, SB_W, 180.0f, 0.0f, RGBA(11, 14, 22, 170), RGBA(11, 14, 22, 0));
 
-  /* Left Poster (clean 2:3 aspect ratio, clears slim left rail) */
-  float px = 112.0f, py = 80.0f, pw = 340.0f, ph = 510.0f;
+  /* Left Poster (clean 2:3 aspect ratio, clears horizontal top bar) */
+  float px = 68.0f, py = 108.0f, pw = 340.0f, ph = 510.0f;
   const char *pUrl = (hasTmdb && tmdbDet.posterUrl[0]) ? tmdbDet.posterUrl : curItem.logo;
   int drewPoster = 0;
   gfx_rrect(px, py, pw, ph, 18.0f, RGB(18, 23, 36));
@@ -499,14 +1089,14 @@ static void detail_draw(void) {
   gfx_ring(px, py, pw, ph, 18.0f, 1.5f, RGBA(255, 255, 255, 42));
 
   /* Right Info Column */
-  float ix = 496.0f;
+  float ix = 448.0f;
   float iw = SB_W - ix - 68.0f;
   const char *title = (hasTmdb && tmdbDet.title[0]) ? tmdbDet.title : curItem.title;
-  text_draw(title, ix, 80.0f, 48, 800, RGB(255, 255, 255), 0, iw, ALIGN_LEFT);
+  text_draw(title, ix, 108.0f, 48, 800, RGB(255, 255, 255), 0, iw, ALIGN_LEFT);
 
   /* Metadata Hierarchy: IMDb / TMDB rating badges + year + runtime */
   float mx = ix;
-  float my = 148.0f;
+  float my = 176.0f;
   if (hasTmdb && tmdbDet.imdbRating[0]) {
     char pill[32];
     snprintf(pill, sizeof pill, "IMDb %s", tmdbDet.imdbRating);
@@ -549,7 +1139,7 @@ static void detail_draw(void) {
   {
     const char *gsrc = (hasTmdb && tmdbDet.genres[0]) ? tmdbDet.genres : curItem.category;
     if (gsrc && *gsrc) {
-      float gx = ix, gy = 198.0f;
+      float gx = ix, gy = 226.0f;
       char gbuf[256];
       snprintf(gbuf, sizeof gbuf, "%s", gsrc);
       char *tok = gbuf;
@@ -583,15 +1173,15 @@ static void detail_draw(void) {
                    : (hasSerInfo && serInfo.plot[0]) ? serInfo.plot
                    : curItem.plot;
   if (plot && *plot) {
-    text_draw_wrapped(plot, ix, 250.0f, iw, 4, 21, 400, RGBA(226, 232, 240, 235), 0, ALIGN_LEFT, 31.0f);
+    text_draw_wrapped(plot, ix, 274.0f, iw, 4, 21, 400, RGBA(226, 232, 240, 235), 0, ALIGN_LEFT, 30.0f);
   } else if (loadingTmdb || loadingSeries) {
-    text_draw("Loading details...", ix, 250.0f, 21, 500, RGBA(148, 163, 184, 205), 0, iw, ALIGN_LEFT);
+    text_draw("Loading details...", ix, 274.0f, 21, 500, RGBA(148, 163, 184, 205), 0, iw, ALIGN_LEFT);
   }
 
   if (curItem.isSeries) {
     /* Seasons Pills */
     if (hasSerInfo && serInfo.nseasons > 0) {
-      float sx = ix, sy = 402.0f;
+      float sx = ix, sy = 418.0f;
       for (int i = 0; i < serInfo.nseasons; i++) {
         char sl[32];
         snprintf(sl, sizeof sl, "Season %d", serInfo.seasons[i].seasonNum);
@@ -629,18 +1219,29 @@ static void detail_draw(void) {
       {
         char sum[96];
         snprintf(sum, sizeof sum, "Season %d  ·  %d / %d watched", sn->seasonNum, watchedCnt, sn->count);
-        text_draw(sum, ix, 468.0f, 18, 700, RGBA(226, 232, 240, 235), 0, 0, ALIGN_LEFT);
-        float pbx = ix + 300.0f, pby = 475.0f, pbw = 200.0f;
+        text_draw(sum, ix, 480.0f, 18, 700, RGBA(226, 232, 240, 235), 0, 0, ALIGN_LEFT);
+        float pbx = ix + 300.0f, pby = 487.0f, pbw = 200.0f;
         gfx_rrect(pbx, pby, pbw, 6.0f, 3.0f, RGBA(255, 255, 255, 34));
         if (sn->count > 0 && watchedCnt > 0) {
           float frac = (float)watchedCnt / (float)sn->count;
           gfx_rrect(pbx, pby, pbw * frac, 6.0f, 3.0f, RGB(52, 211, 153));
         }
-        text_draw("OK: Play   ·   Right: Toggle Watched", ix + iw, 468.0f, 16, 500, RGBA(148, 163, 184, 215), 0, 0, ALIGN_RIGHT);
+        const char *hint = seriesIsCatalog ? "OK: Find Streams   ·   Right: Toggle Watched"
+                                           : "OK: Play   ·   Right: Toggle Watched";
+        text_draw(hint, ix + iw, 480.0f, 16, 500, RGBA(148, 163, 184, 215), 0, 0, ALIGN_RIGHT);
       }
 
       /* Episodes List (strictly culled to visible viewport) */
       float ey0 = EP_VIEW_Y;
+      if (sn->count == 0) {
+        char lmsg[96];
+        if (seasonIdx < 64 && seriesSeasonLoading[seasonIdx]) {
+          snprintf(lmsg, sizeof lmsg, "Loading Season %d episodes...", sn->seasonNum);
+        } else {
+          snprintf(lmsg, sizeof lmsg, "No episodes available for Season %d.", sn->seasonNum);
+        }
+        text_draw(lmsg, ix + 12.0f, ey0 + 24.0f, 20, 600, RGBA(148, 163, 184, 220), 0, iw - 24.0f, ALIGN_LEFT);
+      }
       int firstEp = (int)(epScrollY / EP_ROW_H);
       if (firstEp < 0) firstEp = 0;
       int lastEp = (int)((epScrollY + EP_VIEW_H + EP_ROW_H) / EP_ROW_H);
@@ -760,7 +1361,12 @@ static void detail_draw(void) {
         }
         if (foc) gfx_scale_pop();
       }
+    } else if (loadingSeries) {
+      text_draw("Loading seasons & episodes...", ix, 424.0f, 20, 600, RGBA(148, 163, 184, 215), 0, iw, ALIGN_LEFT);
+    } else if (seriesIsCatalog) {
+      text_draw("No episode metadata available for this series.", ix, 424.0f, 20, 600, RGBA(148, 163, 184, 215), 0, iw, ALIGN_LEFT);
     }
+    if (spOpen) draw_stream_picker();
     return;
   }
 
@@ -770,7 +1376,7 @@ static void detail_draw(void) {
   const char *btns3[3] = { "Resume", "Start from Beginning", "Open in VLC" };
   const char *btns2[2] = { "Play Movie", "Open in VLC" };
   const char **btns = (nBtns == 3) ? btns3 : btns2;
-  float bx = ix, by = 408.0f;
+  float bx = ix, by = 418.0f;
   for (int i = 0; i < nBtns; i++) {
     float bw = 252.0f, bh = 60.0f;
     int foc = (focusRow == 0 && !topNav.active && btnIdx == i);
@@ -790,9 +1396,9 @@ static void detail_draw(void) {
 
   /* Top Cast Row */
   if (hasTmdb && tmdbDet.ncast > 0) {
-    text_draw("Top Cast (OK to search films)", ix, 518.0f, 22, 700, RGB(226, 232, 240), 0, 0, ALIGN_LEFT);
+    text_draw("Top Cast (OK to search films)", ix, 526.0f, 22, 700, RGB(226, 232, 240), 0, 0, ALIGN_LEFT);
     int show = tmdbDet.ncast < 8 ? tmdbDet.ncast : 8;
-    float cx0 = ix, cy = 562.0f, cw = 164.0f, ch = 238.0f, gap = 18.0f;
+    float cx0 = ix, cy = 568.0f, cw = 164.0f, ch = 238.0f, gap = 18.0f;
     for (int i = 0; i < show; i++) {
       float cx = cx0 + i * (cw + gap);
       if (cx + cw > SB_W - 48.0f) break;

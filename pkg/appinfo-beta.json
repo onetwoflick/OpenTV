@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.18-beta.24",
-  "versionCode": 162,
-  "releaseNotes": "Fix Malayalam OTT filter pills (server-side TMDB queries no longer filtered locally or overwritten on pagination); smooth horizontally scrollable pill bar with steady inline loading; updated newest-first Malayalam discovery (last 12 months theatrical/digital, undated stubs excluded, 0-vote OTT drops shown); automatic retry for Stremio catalogs during startup sync; stop pagination when addon lacks skip; subtle year badges on poster cards.",
+  "version": "3.2.18-beta.26",
+  "versionCode": 164,
+  "releaseNotes": "Hybrid OTT-only Malayalam discovery (watch_region=IN monetization types plus strict digital release_type=4, merged/deduplicated and sorted by full release date); full-pool stream ranking before truncation with Primary/Secondary audio priority, bitrate estimates, CAM/TS/P2P/notWebReady penalties, behaviorHints proxy headers, embedded subtitles, and bingeGroup episode auto-select; Subtitles & Audio preferences (Primary Audio, Secondary Audio, Default Subtitles) pushed live to Media3 ExoPlayer with ordered track selection, external SRT/VTT subtitles, Stremio subtitle addon fetching, and SubtitleView positioned underneath the transparent seek bar; Stremio auth expiry detection (HTTP 401 / Session does not exist) with amber banner, addon sync hash dedup, and cacheMaxAge-aware meta LRU cache; widened URL buffers to 1536 bytes across streams, Continue Watching, live history, and player.",
   "title": "OpenTV Beta"
 }

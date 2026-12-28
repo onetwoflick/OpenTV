@@ -61,9 +61,10 @@ uint32_t acc_a(float a);
 #define ACC_D RGB(0, 184, 212)
 #define ACC_FG RGB(6, 18, 28)
 #define PAGE RGB(11, 14, 22)
-#define NAV_RAIL_W 76.0f
-#define NAV_RAIL_EXP_W 240.0f
-#define NAV_CONTENT_X 96.0f
+#define NAV_BAR_H 80.0f
+#define NAV_RAIL_W 0.0f
+#define NAV_RAIL_EXP_W 0.0f
+#define NAV_CONTENT_X 56.0f
 
 GLuint bg_glass_tex(float *alphaOut);
 unsigned int app_ambient_glass_tex(void);
@@ -77,7 +78,7 @@ void nudge_tick(Nudge *n, float dt);
 float nudge_x(const Nudge *n);
 float nudge_y(const Nudge *n);
 
-/* Top Bar / Collapsible Left-Rail Sidebar (keeps TopNav symbol compatibility) */
+/* Horizontal Top Navigation Bar */
 typedef struct {
   int idx;
   int active;

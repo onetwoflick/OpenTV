@@ -19,6 +19,17 @@ static char url[4096];
 
 static void vcall(const char *name) { JNIEnv *e = atv_env(); jmethodID m = atv_method(e, VP, name, "()V"); if (m) { (*e)->CallStaticVoidMethod(e, atv_class(e, VP), m); atv_check(e); } }
 static void vcall_i(const char *name, int v) { JNIEnv *e = atv_env(); jmethodID m = atv_method(e, VP, name, "(I)V"); if (m) { (*e)->CallStaticVoidMethod(e, atv_class(e, VP), m, (jint)v); atv_check(e); } }
+static void vcall_s(const char *name, const char *str) {
+  JNIEnv *e = atv_env(); if (!e) return;
+  jclass cls = atv_class(e, VP); if (!cls) return;
+  jmethodID m = atv_method(e, VP, name, "(Ljava/lang/String;)V"); if (!m) return;
+  jstring s = (*e)->NewStringUTF(e, str ? str : ""); if (!s) { atv_check(e); return; }
+  (*e)->CallStaticVoidMethod(e, cls, m, s); atv_check(e); (*e)->DeleteLocalRef(e, s);
+}
+void video_set_proxy_headers(const char *headersBlock) { vcall_s("setProxyHeaders", headersBlock); }
+void video_set_ext_subs(const char *subsTsv) { vcall_s("setExternalSubs", subsTsv); }
+void video_set_preferred_audio(const char *iso2) { vcall_s("setPreferredAudio", iso2); }
+void video_set_preferred_text(const char *iso2) { vcall_s("setPreferredText", iso2); }
 static volatile int startSilent; /* (video_start_silent) */
 /* a film held for its seek previews (Settings > Playback): its loads start at volume 0, set before the player takes the
    load (both run on Android's UI thread in that order), so not a sound comes before the player's own hold; the player's

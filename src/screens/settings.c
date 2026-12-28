@@ -1,8 +1,10 @@
 #include "core/app.h"
 #include "core/keys.h"
+#include "core/lang.h"
 #include "core/store.h"
 #include "core/stremio.h"
 #include "core/update.h"
+#include "core/video.h"
 #include "core/xtream.h"
 #include "core/httpd.h"
 #include "platform/plat.h"
@@ -89,12 +91,56 @@ static void rebuild_cat_mgr(void) {
 static int cat_row_count(int c) {
   switch (c) {
     case CAT_PLAYBACK:  return 5;
-    case CAT_SUBTITLES: return 3;
+    case CAT_SUBTITLES: return 6;
     case CAT_DISPLAY:   return 4;
     case CAT_SOURCES:   rebuild_cat_mgr(); return 3 + cmCount;
     case CAT_ACCOUNT:   return 11;
     case CAT_STORAGE:   return 4;
     default:            return 0;
+  }
+}
+
+static const char *AUDIO_PRI_CODES[] = {
+  "ml", "en", "hi", "ta", "te", "kn", "es", "fr", "ja", "ko", "ar", "orig"
+};
+#define AUDIO_PRI_COUNT ((int)(sizeof(AUDIO_PRI_CODES) / sizeof(AUDIO_PRI_CODES[0])))
+
+static const char *AUDIO_SEC_CODES[] = {
+  "ml", "en", "hi", "ta", "te", "kn", "es", "fr", "ja", "ko", "ar", "orig", "off"
+};
+#define AUDIO_SEC_COUNT ((int)(sizeof(AUDIO_SEC_CODES) / sizeof(AUDIO_SEC_CODES[0])))
+
+static const char *SUB_DEF_CODES[] = {
+  "off", "en", "ml", "hi", "ta", "te", "kn", "es", "fr", "ja", "ko", "ar"
+};
+#define SUB_DEF_COUNT ((int)(sizeof(SUB_DEF_CODES) / sizeof(SUB_DEF_CODES[0])))
+
+static const char *cycle_lang(const char *const *codes, int count, const char *cur) {
+  if (!cur || !*cur) return codes[0];
+  const char *iso = lang_iso2(cur);
+  for (int i = 0; i < count; i++) {
+    if (strcmp(codes[i], iso) == 0 || strcmp(codes[i], cur) == 0) {
+      return codes[(i + 1) % count];
+    }
+  }
+  return codes[0];
+}
+
+static void push_audio_pref(void) {
+  const char *pri = store_get(PREF_AUDIO_PRIMARY, PREF_AUDIO_PRIMARY_DEFAULT);
+  if (!pri || !*pri || strcmp(pri, "orig") == 0 || strcmp(pri, "off") == 0) {
+    video_set_preferred_audio("");
+  } else {
+    video_set_preferred_audio(lang_iso2(pri));
+  }
+}
+
+static void push_text_pref(void) {
+  const char *sub = store_get(PREF_SUBTITLE_DEFAULT, PREF_SUBTITLE_DEFAULT_VAL);
+  if (!sub || !*sub || strcmp(sub, "off") == 0) {
+    video_set_preferred_text("off");
+  } else {
+    video_set_preferred_text(lang_iso2(sub));
   }
 }
 
@@ -104,7 +150,9 @@ static char stPass[128];
 static char stKey[256];
 static int  stBusy = 0;
 static int  editingStremio = 0; /* 0 = Xtream field, 1 = Stremio field */
+#ifndef SB_ANDROIDTV
 static Uint32 editorOpenedAt;
+#endif
 static int editingField = -1; /* 0=url/email, 1=user/pass, 2=pass/authKey */
 static int catIdx = CAT_PLAYBACK;
 static int inRight = 0;       /* 0 = category rail, 1 = right pane */
@@ -115,6 +163,7 @@ static int phoneSeq = 0;
 static char statusMsg[256];
 static char qrUrl[512];
 
+#ifndef SB_ANDROIDTV
 static void pop_utf8(char *buf) {
   size_t n = strlen(buf);
   if (n > 0) {
@@ -123,6 +172,7 @@ static void pop_utf8(char *buf) {
     buf[n] = 0;
   }
 }
+#endif
 
 static void on_auth_done(int ok, const char *err, const OtvConfig *prof, void *ud) {
   (void)ud;
@@ -212,12 +262,13 @@ static int open_account_editor(void) {
   JNIEnv *e = atv_env();
   jmethodID show = atv_method(e, 0, "editAccount", "(I[BI)Z");
   if (!show || !value) return 0;
+  int fieldId = editingStremio ? (3 + editingField) : editingField;
   jsize n = (jsize)strlen(value);
   jbyteArray data = (*e)->NewByteArray(e, n);
   if (!atv_check(e) || !data) return 0;
   (*e)->SetByteArrayRegion(e, data, 0, n, (const jbyte *)value);
   jboolean ok = (*e)->CallStaticBooleanMethod(e, atv_class(e, 0), show,
-                                             editingField, data, (jint)cap - 1);
+                                             fieldId, data, (jint)cap - 1);
   (*e)->DeleteLocalRef(e, data);
   return atv_check(e) && ok;
 }
@@ -232,10 +283,11 @@ static void poll_account_editor(void) {
   jsize n = (*e)->GetArrayLength(e, result);
   size_t cap;
   char *dest = active_field_buf(&cap);
+  int expectedId = editingStremio ? (3 + editingField) : editingField;
   if (dest && n > 0 && (size_t)n <= cap) {
     jbyte field;
     (*e)->GetByteArrayRegion(e, result, 0, 1, &field);
-    if (field == editingField) {
+    if (field == expectedId) {
       (*e)->GetByteArrayRegion(e, result, 1, n - 1, (jbyte *)dest);
       dest[n - 1] = 0;
     }
@@ -307,19 +359,43 @@ static void activate_right_row(int c, int r) {
     }
   } else if (c == CAT_SUBTITLES) {
     if (r == 0) {
+      const char *cur = store_get(PREF_AUDIO_PRIMARY, PREF_AUDIO_PRIMARY_DEFAULT);
+      const char *nxt = cycle_lang(AUDIO_PRI_CODES, AUDIO_PRI_COUNT, cur);
+      store_set(PREF_AUDIO_PRIMARY, nxt);
+      store_checkpoint();
+      push_audio_pref();
+      sound_play(SND_TOGGLE);
+    } else if (r == 1) {
+      const char *cur = store_get(PREF_AUDIO_SECONDARY, PREF_AUDIO_SECONDARY_DEFAULT);
+      const char *nxt = cycle_lang(AUDIO_SEC_CODES, AUDIO_SEC_COUNT, cur);
+      store_set(PREF_AUDIO_SECONDARY, nxt);
+      store_checkpoint();
+      push_audio_pref();
+      sound_play(SND_TOGGLE);
+    } else if (r == 2) {
+      const char *cur = store_get(PREF_SUBTITLE_DEFAULT, PREF_SUBTITLE_DEFAULT_VAL);
+      const char *nxt = cycle_lang(SUB_DEF_CODES, SUB_DEF_COUNT, cur);
+      store_set(PREF_SUBTITLE_DEFAULT, nxt);
+      store_checkpoint();
+      push_text_pref();
+      sound_play(SND_TOGGLE);
+    } else if (r == 3) {
       const char *cur = store_get("sub_size", "100");
       const char *nxt = strcmp(cur, "85") == 0 ? "100" : (strcmp(cur, "100") == 0 ? "120" : (strcmp(cur, "120") == 0 ? "140" : "85"));
       store_set("sub_size", nxt);
+      store_checkpoint();
       sound_play(SND_TOGGLE);
-    } else if (r == 1) {
+    } else if (r == 4) {
       const char *cur = store_get("sub_pos", "9");
       const char *nxt = strcmp(cur, "6") == 0 ? "9" : (strcmp(cur, "9") == 0 ? "14" : "6");
       store_set("sub_pos", nxt);
+      store_checkpoint();
       sound_play(SND_TOGGLE);
-    } else if (r == 2) {
+    } else if (r == 5) {
       const char *cur = store_get("sub_style", "white_outline");
       const char *nxt = strcmp(cur, "white_outline") == 0 ? "yellow_outline" : (strcmp(cur, "yellow_outline") == 0 ? "white_box" : "white_outline");
       store_set("sub_style", nxt);
+      store_checkpoint();
       sound_play(SND_TOGGLE);
     }
   } else if (c == CAT_DISPLAY) {
@@ -446,20 +522,20 @@ static int settings_key(int k) {
   }
 
   if (!inRight) {
-    if (k == K_LEFT) {
-      topnav_focus(TAB_SETTINGS);
-      return 1;
-    }
     if (k == K_RIGHT || k == K_OK) {
       inRight = 1;
       rowIdx = 0;
       sound_focus();
       return 1;
     }
-    if (k == K_UP && catIdx > 0) {
-      catIdx--;
-      rowIdx = 0;
-      sound_focus();
+    if (k == K_UP) {
+      if (catIdx > 0) {
+        catIdx--;
+        rowIdx = 0;
+        sound_focus();
+      } else {
+        topnav_focus(TAB_SETTINGS);
+      }
       return 1;
     }
     if (k == K_DOWN && catIdx + 1 < CAT_COUNT) {
@@ -471,7 +547,65 @@ static int settings_key(int k) {
     return 1;
   }
 
-  /* Inside right pane */
+  /* Inside right pane: 2D grid navigation for Account & Sync */
+  if (catIdx == CAT_ACCOUNT) {
+    if (k == K_OK) {
+      activate_right_row(catIdx, rowIdx);
+      return 1;
+    }
+    if (k == K_LEFT) {
+      switch (rowIdx) {
+        case 2: rowIdx = 1; sound_focus(); break;   /* Password -> Username */
+        case 4: rowIdx = 3; sound_focus(); break;   /* Disconnect -> Save & Connect */
+        case 6: rowIdx = 5; sound_focus(); break;   /* Stremio Password -> Stremio Email */
+        case 9: rowIdx = 8; sound_focus(); break;   /* Sync Addons -> Sign In */
+        case 10: rowIdx = 9; sound_focus(); break;  /* Sign Out -> Sync Addons */
+        default: inRight = 0; sound_focus(); break; /* Left column -> Category rail */
+      }
+      return 1;
+    }
+    if (k == K_RIGHT) {
+      switch (rowIdx) {
+        case 1: rowIdx = 2; sound_focus(); break;   /* Username -> Password */
+        case 3: rowIdx = 4; sound_focus(); break;   /* Save & Connect -> Disconnect */
+        case 5: rowIdx = 6; sound_focus(); break;   /* Stremio Email -> Stremio Password */
+        case 8: rowIdx = 9; sound_focus(); break;   /* Sign In -> Sync Addons */
+        case 9: rowIdx = 10; sound_focus(); break;  /* Sync Addons -> Sign Out */
+        default: break;
+      }
+      return 1;
+    }
+    if (k == K_UP) {
+      switch (rowIdx) {
+        case 0: topnav_focus(TAB_SETTINGS); break;
+        case 1: case 2: rowIdx = 0; sound_focus(); break;
+        case 3: rowIdx = 1; sound_focus(); break;
+        case 4: rowIdx = 2; sound_focus(); break;
+        case 5: rowIdx = 3; sound_focus(); break;
+        case 6: rowIdx = 4; sound_focus(); break;
+        case 7: rowIdx = 5; sound_focus(); break;
+        case 8: case 9: case 10: rowIdx = 7; sound_focus(); break;
+        default: break;
+      }
+      return 1;
+    }
+    if (k == K_DOWN) {
+      switch (rowIdx) {
+        case 0: rowIdx = 1; sound_focus(); break;
+        case 1: rowIdx = 3; sound_focus(); break;
+        case 2: rowIdx = 4; sound_focus(); break;
+        case 3: rowIdx = 5; sound_focus(); break;
+        case 4: rowIdx = 6; sound_focus(); break;
+        case 5: case 6: rowIdx = 7; sound_focus(); break;
+        case 7: rowIdx = 8; sound_focus(); break;
+        default: break;
+      }
+      return 1;
+    }
+    return 1;
+  }
+
+  /* Inside right pane (single-column categories) */
   int maxR = cat_row_count(catIdx);
   if (k == K_LEFT) {
     inRight = 0;
@@ -483,6 +617,8 @@ static int settings_key(int k) {
       rowIdx--;
       if (catIdx == CAT_SOURCES && rowIdx < srcScroll) srcScroll = rowIdx;
       sound_focus();
+    } else {
+      topnav_focus(TAB_SETTINGS);
     }
     return 1;
   }
@@ -549,16 +685,17 @@ static void draw_value_pill(float rx, float cy, const char *val, int focused) {
   text_draw(val, px + pw * 0.5f, py + 8.0f, 18, 700, focused ? RGB(8, 12, 20) : OTV_CYAN, 0, pw - 20.0f, ALIGN_CENTER);
 }
 
-static void draw_setting_row(float x, float y, float w, const char *label, const char *desc,
-                             int isToggle, int toggleOn, const char *pillVal, int focused) {
-  float h = 84.0f;
+static void draw_setting_row_h(float x, float y, float w, float h, const char *label, const char *desc,
+                               int isToggle, int toggleOn, const char *pillVal, int focused) {
   gfx_rrect(x, y, w, h, 16.0f, focused ? RGBA(14, 34, 48, 242) : RGBA(20, 25, 38, 190));
   if (focused) gfx_focus_ring(x, y, w, h, 16.0f, OTV_CYAN);
   else gfx_ring(x, y, w, h, 16.0f, 1.0f, RGBA(255, 255, 255, 18));
 
-  text_draw(label, x + 28.0f, y + 17.0f, 21, 700, focused ? RGB(255, 255, 255) : RGB(236, 240, 246), 0, w - 320.0f, ALIGN_LEFT);
+  float titleY = (h < 78.0f) ? (y + 12.0f) : (y + 17.0f);
+  float descY  = (h < 78.0f) ? (y + 40.0f) : (y + 48.0f);
+  text_draw(label, x + 28.0f, titleY, h < 78.0f ? 20 : 21, 700, focused ? RGB(255, 255, 255) : RGB(236, 240, 246), 0, w - 320.0f, ALIGN_LEFT);
   if (desc && *desc) {
-    text_draw(desc, x + 28.0f, y + 48.0f, 15, 500, RGBA(148, 163, 184, 215), 0, w - 320.0f, ALIGN_LEFT);
+    text_draw(desc, x + 28.0f, descY, 15, 500, RGBA(148, 163, 184, 215), 0, w - 320.0f, ALIGN_LEFT);
   }
   if (isToggle) {
     draw_switch_pill(x + w - 28.0f, y + h * 0.5f, toggleOn, focused);
@@ -567,13 +704,18 @@ static void draw_setting_row(float x, float y, float w, const char *label, const
   }
 }
 
-static void draw_account_field(float x, float y, float w, const char *label, const char *val, int mask, int focused, int editing) {
-  float h = 84.0f;
-  gfx_rrect(x, y, w, h, 16.0f, editing ? RGB(10, 32, 46) : (focused ? RGBA(14, 34, 48, 242) : RGBA(20, 25, 38, 190)));
-  if (focused || editing) gfx_focus_ring(x, y, w, h, 16.0f, OTV_CYAN);
-  else gfx_ring(x, y, w, h, 16.0f, 1.0f, RGBA(255, 255, 255, 20));
+static void draw_setting_row(float x, float y, float w, const char *label, const char *desc,
+                             int isToggle, int toggleOn, const char *pillVal, int focused) {
+  draw_setting_row_h(x, y, w, 84.0f, label, desc, isToggle, toggleOn, pillVal, focused);
+}
 
-  text_draw(label, x + 26.0f, y + 14.0f, 16, 600, (focused || editing) ? OTV_CYAN : RGBA(148, 163, 184, 220), 0, 0, ALIGN_LEFT);
+static void draw_account_field(float x, float y, float w, const char *label, const char *val, int mask, int focused, int editing) {
+  float h = 68.0f;
+  gfx_rrect(x, y, w, h, 14.0f, editing ? RGB(10, 32, 46) : (focused ? RGBA(14, 34, 48, 242) : RGBA(20, 25, 38, 190)));
+  if (focused || editing) gfx_focus_ring(x, y, w, h, 14.0f, OTV_CYAN);
+  else gfx_ring(x, y, w, h, 14.0f, 1.0f, RGBA(255, 255, 255, 20));
+
+  text_draw(label, x + 24.0f, y + 10.0f, 15, 600, (focused || editing) ? OTV_CYAN : RGBA(148, 163, 184, 220), 0, 0, ALIGN_LEFT);
   char disp[160];
   if (mask && val && *val) {
     size_t len = strlen(val);
@@ -583,7 +725,7 @@ static void draw_account_field(float x, float y, float w, const char *label, con
   } else {
     snprintf(disp, sizeof disp, "%s", (val && *val) ? val : "(press OK for TV keyboard)");
   }
-  text_draw(disp, x + 26.0f, y + 40.0f, 21, 500, (val && *val) ? RGB(248, 250, 252) : RGBA(148, 163, 184, 150), 0, w - 52.0f, ALIGN_LEFT);
+  text_draw(disp, x + 24.0f, y + 32.0f, 20, 500, (val && *val) ? RGB(248, 250, 252) : RGBA(148, 163, 184, 150), 0, w - 48.0f, ALIGN_LEFT);
 }
 
 static void draw_sub_preview(float x, float y, float w, float h) {
@@ -614,13 +756,15 @@ static void draw_sub_preview(float x, float y, float w, float h) {
 }
 
 static void settings_draw(void) {
-  /* Offset cleanly past slim 76px main left rail */
-  text_draw("Settings", 108.0f, 48.0f, 38, 800, RGB(255, 255, 255), 0, 0, ALIGN_LEFT);
-  text_draw(inRight ? "Left / Back: Categories   ·   OK / Right: Change" : "Up / Down: Category   ·   Right / OK: Configure",
-            1848.0f, 62.0f, 16, 500, RGBA(148, 163, 184, 200), 0, 0, ALIGN_RIGHT);
+  /* Clear cleanly below the horizontal top navigation bar with overscan-safe margins */
+  text_draw("Settings", 56.0f, 104.0f, 36, 800, RGB(255, 255, 255), 0, 0, ALIGN_LEFT);
+  const char *hint = inRight
+    ? (catIdx == CAT_ACCOUNT ? "Arrows: Navigate   ·   OK: Edit / Action" : "Left / Back: Categories   ·   OK / Right: Change")
+    : "Up: Nav Bar   ·   Down: Category   ·   Right / OK: Configure";
+  text_draw(hint, 1864.0f, 118.0f, 16, 500, RGBA(148, 163, 184, 200), 0, 0, ALIGN_RIGHT);
 
   /* Left Category Rail */
-  float lx = 108.0f, ly = 118.0f, lw = 340.0f, lh = 868.0f;
+  float lx = 56.0f, ly = 158.0f, lw = 360.0f, lh = 866.0f;
   draw_obsidian_card(lx, ly, lw, lh, 22.0f);
   for (int i = 0; i < CAT_COUNT; i++) {
     float cy = ly + 26.0f + i * 76.0f;
@@ -640,14 +784,14 @@ static void settings_draw(void) {
   text_draw(verFoot, lx + 28.0f, ly + lh - 46.0f, 15, 600, RGBA(148, 163, 184, 155), 0, lw - 56.0f, ALIGN_LEFT);
 
   /* Right Content Pane */
-  float rx = 480.0f, ry = 118.0f, rw = 1368.0f, rh = 868.0f;
+  float rx = 444.0f, ry = 158.0f, rw = 1420.0f, rh = 866.0f;
   draw_obsidian_card(rx, ry, rw, rh, 22.0f);
-  text_draw(CAT_NAMES[catIdx], rx + 40.0f, ry + 30.0f, 30, 800, RGB(255, 255, 255), 0, 0, ALIGN_LEFT);
-  text_draw(CAT_DESCS[catIdx], rx + 40.0f, ry + 70.0f, 17, 500, RGBA(148, 163, 184, 210), 0, rw - 80.0f, ALIGN_LEFT);
+  text_draw(CAT_NAMES[catIdx], rx + 40.0f, ry + 28.0f, 30, 800, RGB(255, 255, 255), 0, 0, ALIGN_LEFT);
+  text_draw(CAT_DESCS[catIdx], rx + 40.0f, ry + 68.0f, 17, 500, RGBA(148, 163, 184, 210), 0, rw - 80.0f, ALIGN_LEFT);
 
   float ix = rx + 40.0f;
   float iw = rw - 80.0f;
-  float iy0 = ry + 120.0f;
+  float iy0 = ry + 116.0f;
   float step = 98.0f;
 
   if (catIdx == CAT_PLAYBACK) {
@@ -665,6 +809,13 @@ static void settings_draw(void) {
     draw_setting_row(ix, iy0 + 3 * step, iw, "Auto-Play Next Episode", "Show countdown and launch the next episode automatically.", 1, autoNext, NULL, !topNav.active && inRight && rowIdx == 3);
     draw_setting_row(ix, iy0 + 4 * step, iw, "Playback Recovery", "Automatically reconnect or fail over to backup streams on stall.", 1, autoRec, NULL, !topNav.active && inRight && rowIdx == 4);
   } else if (catIdx == CAT_SUBTITLES) {
+    const char *priCode = store_get(PREF_AUDIO_PRIMARY, PREF_AUDIO_PRIMARY_DEFAULT);
+    const char *secCode = store_get(PREF_AUDIO_SECONDARY, PREF_AUDIO_SECONDARY_DEFAULT);
+    const char *subCode = store_get(PREF_SUBTITLE_DEFAULT, PREF_SUBTITLE_DEFAULT_VAL);
+    const char *priVal = lang_label(priCode);
+    const char *secVal = strcmp(lang_iso2(secCode), "off") == 0 ? "None" : lang_label(secCode);
+    const char *subDefVal = lang_label(subCode);
+
     char szVal[16];
     snprintf(szVal, sizeof szVal, "%s%%", store_get("sub_size", "100"));
     const char *posRaw = store_get("sub_pos", "9");
@@ -672,11 +823,16 @@ static void settings_draw(void) {
     const char *styRaw = store_get("sub_style", "white_outline");
     const char *styVal = strcmp(styRaw, "yellow_outline") == 0 ? "Yellow / Outline" : (strcmp(styRaw, "white_box") == 0 ? "White / Soft Box" : "White / Outline");
 
-    draw_setting_row(ix, iy0 + 0 * step, iw, "Subtitle Size", "Scale caption text size for comfortable 10-foot viewing.", 0, 0, szVal, !topNav.active && inRight && rowIdx == 0);
-    draw_setting_row(ix, iy0 + 1 * step, iw, "Subtitle Position", "Adjust vertical height of captions above the bottom edge.", 0, 0, posVal, !topNav.active && inRight && rowIdx == 1);
-    draw_setting_row(ix, iy0 + 2 * step, iw, "Subtitle Style", "Select text color and backdrop treatment for readability.", 0, 0, styVal, !topNav.active && inRight && rowIdx == 2);
+    float subStep = 82.0f;
+    float subH = 72.0f;
+    draw_setting_row_h(ix, iy0 + 0 * subStep, iw, subH, "Primary Audio Language", "Preferred audio track & stream ranking language.", 0, 0, priVal, !topNav.active && inRight && rowIdx == 0);
+    draw_setting_row_h(ix, iy0 + 1 * subStep, iw, subH, "Secondary Audio Language", "Fallback audio language when primary is unavailable.", 0, 0, secVal, !topNav.active && inRight && rowIdx == 1);
+    draw_setting_row_h(ix, iy0 + 2 * subStep, iw, subH, "Default Subtitles", "Automatically select this subtitle language on playback start.", 0, 0, subDefVal, !topNav.active && inRight && rowIdx == 2);
+    draw_setting_row_h(ix, iy0 + 3 * subStep, iw, subH, "Subtitle Size", "Scale caption text size for comfortable 10-foot viewing.", 0, 0, szVal, !topNav.active && inRight && rowIdx == 3);
+    draw_setting_row_h(ix, iy0 + 4 * subStep, iw, subH, "Subtitle Position", "Adjust vertical height of captions above the bottom edge.", 0, 0, posVal, !topNav.active && inRight && rowIdx == 4);
+    draw_setting_row_h(ix, iy0 + 5 * subStep, iw, subH, "Subtitle Style", "Select text color and backdrop treatment for readability.", 0, 0, styVal, !topNav.active && inRight && rowIdx == 5);
 
-    draw_sub_preview(ix, iy0 + 3 * step + 18.0f, iw, 240.0f);
+    draw_sub_preview(ix, iy0 + 6 * subStep + 14.0f, iw, 214.0f);
   } else if (catIdx == CAT_DISPLAY) {
     int heroOn  = strcmp(store_get("hero_banner", "on"), "on") == 0;
     int rateOn  = strcmp(store_get("poster_badges", "off"), "on") == 0;
@@ -729,13 +885,12 @@ static void settings_draw(void) {
                 ix, iy0 + 3 * 96.0f + 16.0f, 16, 500, RGBA(148, 163, 184, 195), 0, iw, ALIGN_LEFT);
     }
   } else if (catIdx == CAT_ACCOUNT) {
-    float fs = 64.0f;
-    text_draw("IPTV (XTREAM CODES)", ix, iy0 - 12.0f, 14, 700, OTV_CYAN, 1.0f, 0, ALIGN_LEFT);
-    draw_account_field(ix, iy0 + 10.0f + 0 * fs, iw, "Server URL", cfg.serverUrl, 0, !topNav.active && inRight && rowIdx == 0, !editingStremio && editingField == 0);
-    draw_account_field(ix, iy0 + 10.0f + 1 * fs, iw * 0.49f, "Username", cfg.username, 0, !topNav.active && inRight && rowIdx == 1, !editingStremio && editingField == 1);
-    draw_account_field(ix + iw * 0.51f, iy0 + 10.0f + 1 * fs, iw * 0.49f, "Password", cfg.password, 1, !topNav.active && inRight && rowIdx == 2, !editingStremio && editingField == 2);
+    text_draw("IPTV (XTREAM CODES)", ix, iy0 - 8.0f, 14, 700, OTV_CYAN, 1.0f, 0, ALIGN_LEFT);
+    draw_account_field(ix, iy0 + 16.0f, iw, "Server URL", cfg.serverUrl, 0, !topNav.active && inRight && rowIdx == 0, !editingStremio && editingField == 0);
+    draw_account_field(ix, iy0 + 96.0f, iw * 0.49f, "Username", cfg.username, 0, !topNav.active && inRight && rowIdx == 1, !editingStremio && editingField == 1);
+    draw_account_field(ix + iw * 0.51f, iy0 + 96.0f, iw * 0.49f, "Password", cfg.password, 1, !topNav.active && inRight && rowIdx == 2, !editingStremio && editingField == 2);
 
-    float by = iy0 + 148.0f;
+    float by = iy0 + 178.0f;
     int focConn = (!topNav.active && inRight && rowIdx == 3);
     int focDisc = (!topNav.active && inRight && rowIdx == 4);
     gfx_rrect(ix, by, 230.0f, 48.0f, 12.0f, focConn ? OTV_CYAN : RGBA(0, 229, 255, 42));
@@ -751,13 +906,21 @@ static void settings_draw(void) {
       text_draw(statusMsg, ix + 450.0f, by + 14.0f, 16, 600, RGB(226, 232, 240), 0, iw - 454.0f, ALIGN_LEFT);
     }
 
-    float sy = by + 76.0f;
+    float sy = by + 72.0f;
     text_draw("STREMIO ACCOUNT & ADDON SYNC", ix, sy, 14, 700, OTV_CYAN, 1.0f, 0, ALIGN_LEFT);
-    draw_account_field(ix, sy + 22.0f, iw * 0.49f, "Stremio Email", stEmail, 0, !topNav.active && inRight && rowIdx == 5, editingStremio && editingField == 0);
-    draw_account_field(ix + iw * 0.51f, sy + 22.0f, iw * 0.49f, "Stremio Password", stPass, 1, !topNav.active && inRight && rowIdx == 6, editingStremio && editingField == 1);
-    draw_account_field(ix, sy + 86.0f, iw, "Stremio AuthKey (optional manual paste)", stKey, 1, !topNav.active && inRight && rowIdx == 7, editingStremio && editingField == 2);
+    if (stremio_auth_expired()) {
+      const char *expMsg = "Session expired \xe2\x80\x94 please sign in again";
+      float ew = text_width(expMsg, 14, 700, 0) + 28.0f;
+      float ex = ix + iw - ew;
+      gfx_rrect(ex, sy - 6.0f, ew, 26.0f, 8.0f, RGBA(245, 158, 11, 46));
+      gfx_ring(ex, sy - 6.0f, ew, 26.0f, 8.0f, 1.2f, RGB(245, 158, 11));
+      text_draw(expMsg, ex + ew * 0.5f, sy - 1.0f, 14, 700, RGB(251, 191, 36), 0, 0, ALIGN_CENTER);
+    }
+    draw_account_field(ix, sy + 24.0f, iw * 0.49f, "Stremio Email", stEmail, 0, !topNav.active && inRight && rowIdx == 5, editingStremio && editingField == 0);
+    draw_account_field(ix + iw * 0.51f, sy + 24.0f, iw * 0.49f, "Stremio Password", stPass, 1, !topNav.active && inRight && rowIdx == 6, editingStremio && editingField == 1);
+    draw_account_field(ix, sy + 104.0f, iw, "Stremio AuthKey (optional manual paste)", stKey, 1, !topNav.active && inRight && rowIdx == 7, editingStremio && editingField == 2);
 
-    float sby = sy + 158.0f;
+    float sby = sy + 186.0f;
     int fStIn = (!topNav.active && inRight && rowIdx == 8);
     int fStSy = (!topNav.active && inRight && rowIdx == 9);
     int fStLo = (!topNav.active && inRight && rowIdx == 10);
@@ -775,10 +938,11 @@ static void settings_draw(void) {
     if (fStLo) gfx_focus_ring(ix + 442.0f, sby, 160.0f, 48.0f, 12.0f, RGB(239, 68, 68));
     text_draw("Sign Out", ix + 522.0f, sby + 13.0f, 18, 700, RGB(255, 255, 255), 0, 0, ALIGN_CENTER);
 
-    text_draw(stremio_status_msg(), ix + 622.0f, sby + 14.0f, 16, 600, OTV_CYAN, 0, iw - 626.0f, ALIGN_LEFT);
+    text_draw(stremio_status_msg(), ix + 622.0f, sby + 14.0f, 16, 600,
+              stremio_auth_expired() ? RGB(251, 191, 36) : OTV_CYAN, 0, iw - 626.0f, ALIGN_LEFT);
 
     if (qrUrl[0]) {
-      float qy = sby + 74.0f;
+      float qy = sby + 72.0f;
       qr_draw(qrUrl, ix, qy, 148.0f, 12.0f, 10.0f);
       text_draw("Phone Companion", ix + 174.0f, qy + 20.0f, 20, 700, RGB(255, 255, 255), 0, 0, ALIGN_LEFT);
       text_draw("Scan this QR code to type URLs or credentials from your phone.",

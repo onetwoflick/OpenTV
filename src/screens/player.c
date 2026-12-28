@@ -1,6 +1,7 @@
 #include "screens/player.h"
 #include "core/app.h"
 #include "core/cw.h"
+#include "core/lang.h"
 #include "core/checkpoint.h"
 #include "core/lineup.h"
 #include "core/stream_recovery.h"
@@ -27,7 +28,7 @@ static int pIsLive = 0;
 static OtvItem curItem;
 static char curTitle[256];
 static char curSub[128];
-static char curUrl[1024];
+static char curUrl[OTV_URL_MAX];
 
 static LiveLineup liveLineup;
 static int streamIdx = 0;
@@ -128,6 +129,61 @@ static void draw_focus_pill(float x, float y, float w, float h, float r) {
   gfx_ring(x + 1.5f, y + 1.5f, w - 3.0f, h - 3.0f, r > 1.5f ? r - 1.5f : r, 1.5f, OTV_WHITE_EDGE);
 }
 
+static void append_lang_token(char *buf, size_t cap, const char *tok) {
+  if (!tok || !*tok) return;
+  size_t len = strlen(buf);
+  if (len > 0) {
+    const char *p = buf;
+    size_t tlen = strlen(tok);
+    while (*p) {
+      const char *comma = strchr(p, ',');
+      size_t seg = comma ? (size_t)(comma - p) : strlen(p);
+      if (seg == tlen) {
+        int eq = 1;
+        for (size_t i = 0; i < tlen; i++) {
+          if (otv_lang_lower(p[i]) != otv_lang_lower(tok[i])) { eq = 0; break; }
+        }
+        if (eq) return;
+      }
+      if (!comma) break;
+      p = comma + 1;
+    }
+    if (len + 1 < cap) { buf[len++] = ','; buf[len] = 0; }
+  }
+  if (len < cap - 1) snprintf(buf + len, cap - len, "%s", tok);
+}
+
+static void append_lang_pref(char *buf, size_t cap, const char *pref) {
+  const OtvLangDef *d = lang_find(pref);
+  if (!d) {
+    if (pref && *pref && !otv_lang_eq_ci(pref, "off") && !otv_lang_eq_ci(pref, "none") && !otv_lang_eq_ci(pref, "orig"))
+      append_lang_token(buf, cap, pref);
+    return;
+  }
+  if (otv_lang_eq_ci(d->iso2, "off") || otv_lang_eq_ci(d->iso2, "orig")) return;
+  append_lang_token(buf, cap, d->iso2);
+  append_lang_token(buf, cap, d->iso3);
+  if (d->iso3Alt[0]) append_lang_token(buf, cap, d->iso3Alt);
+}
+
+static void apply_lang_prefs(void) {
+  const char *a1 = store_get(PREF_AUDIO_PRIMARY, PREF_AUDIO_PRIMARY_DEFAULT);
+  const char *a2 = store_get(PREF_AUDIO_SECONDARY, PREF_AUDIO_SECONDARY_DEFAULT);
+  const char *sub = store_get(PREF_SUBTITLE_DEFAULT, PREF_SUBTITLE_DEFAULT_VAL);
+  char aBuf[128] = "";
+  append_lang_pref(aBuf, sizeof aBuf, a1);
+  append_lang_pref(aBuf, sizeof aBuf, a2);
+  video_set_preferred_audio(aBuf);
+
+  if (!sub || !*sub || otv_lang_eq_ci(sub, "off") || otv_lang_eq_ci(sub, "none")) {
+    video_set_preferred_text("off");
+  } else {
+    char tBuf[64] = "";
+    append_lang_pref(tBuf, sizeof tBuf, sub);
+    video_set_preferred_text(tBuf[0] ? tBuf : "off");
+  }
+}
+
 static void start_stream(const char *url, int isLive) {
   checkpoint = (PlaybackCheckpoint){.lastMs = SDL_GetTicks()};
   seekBadgeUntil = 0;
@@ -140,6 +196,7 @@ static void start_stream(const char *url, int isLive) {
   snprintf(curUrl, sizeof curUrl, "%s", url ? url : "");
   video_set_window(0, 0, SB_W, SB_H);
   video_set_live(isLive);
+  apply_lang_prefs();
   video_load(curUrl);
 }
 

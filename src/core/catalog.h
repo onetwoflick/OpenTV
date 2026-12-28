@@ -16,6 +16,8 @@
 typedef void (*CatalogListCb)(int ok, const char *err, OtvItemList *list, void *ud);
 
 void catalog_fetch(const char *section, int skip, const char *searchQuery, CatalogListCb cb, void *ud);
+void catalog_search_multi(const char *query, int page, CatalogListCb cb, void *ud);
+int  catalog_search_stremio(const char *query, CatalogListCb cb, void *ud);
 void catalog_fetch_meta(const char *baseUrl, const char *query, const char *type, const char *id,
                         void (*cb)(int ok, const char *title, const char *plot, const char *poster, const char *bg, void *ud),
                         void *ud);

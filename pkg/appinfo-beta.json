@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.18-beta.28",
-  "versionCode": 168,
-  "releaseNotes": "Replace 12-language subtitle selector in Settings with a simple English Subtitles Always On/Off toggle; nudge subtitles cleanly above the seek bar when the OSD is open instead of clipping them off.",
+  "version": "3.2.18-beta.29",
+  "versionCode": 170,
+  "releaseNotes": "Unified low-RAM Search overhaul: single IPTV search across Movies, Series & Live TV with sequential background indexing and compact 12-byte index hits (cuts peak TV RAM spikes); separate Free & Stremio search querying TMDB /search/multi + synced Stremio search addons (append-only late results, notice filtering, TMDB pagination); quick IPTV | Free & Stremio mode toggle pill; All/Movies/Series/Live TV filter pills with live counts; progressive top-40 batching with scroll-to-load-more, type/year badges, and poster cleanup on exit.",
   "title": "OpenTV Beta"
 }

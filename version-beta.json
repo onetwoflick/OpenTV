@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 166,
-  "versionName": "3.2.18-beta.27",
+  "versionCode": 168,
+  "versionName": "3.2.18-beta.28",
   "channel": "beta",
-  "releaseNotes": "Hotfix: restore SubtitleView in front of SDL SurfaceView (fixes invisible subtitles in IPTV and VOD regression from Beta 26) while keeping seek-bar clipping when the OSD is open.",
+  "releaseNotes": "Replace 12-language subtitle selector in Settings with a simple English Subtitles Always On/Off toggle; nudge subtitles cleanly above the seek bar when the OSD is open instead of clipping them off.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "d524b7d3176d53a053f8f887d74f20648008839175556ba508d971dbdce0452d"
+  "sha256": "24005a61a0f8fff5fb00028d3bd198f35451032fd7ac3ac6d47a016e2ff29e21"
 }

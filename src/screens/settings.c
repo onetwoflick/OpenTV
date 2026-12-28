@@ -110,11 +110,6 @@ static const char *AUDIO_SEC_CODES[] = {
 };
 #define AUDIO_SEC_COUNT ((int)(sizeof(AUDIO_SEC_CODES) / sizeof(AUDIO_SEC_CODES[0])))
 
-static const char *SUB_DEF_CODES[] = {
-  "off", "en", "ml", "hi", "ta", "te", "kn", "es", "fr", "ja", "ko", "ar"
-};
-#define SUB_DEF_COUNT ((int)(sizeof(SUB_DEF_CODES) / sizeof(SUB_DEF_CODES[0])))
-
 static const char *cycle_lang(const char *const *codes, int count, const char *cur) {
   if (!cur || !*cur) return codes[0];
   const char *iso = lang_iso2(cur);
@@ -374,8 +369,8 @@ static void activate_right_row(int c, int r) {
       sound_play(SND_TOGGLE);
     } else if (r == 2) {
       const char *cur = store_get(PREF_SUBTITLE_DEFAULT, PREF_SUBTITLE_DEFAULT_VAL);
-      const char *nxt = cycle_lang(SUB_DEF_CODES, SUB_DEF_COUNT, cur);
-      store_set(PREF_SUBTITLE_DEFAULT, nxt);
+      int isOn = (cur && *cur && strcmp(cur, "off") != 0 && strcmp(cur, "none") != 0);
+      store_set(PREF_SUBTITLE_DEFAULT, isOn ? "off" : "en");
       store_checkpoint();
       push_text_pref();
       sound_play(SND_TOGGLE);
@@ -814,7 +809,8 @@ static void settings_draw(void) {
     const char *subCode = store_get(PREF_SUBTITLE_DEFAULT, PREF_SUBTITLE_DEFAULT_VAL);
     const char *priVal = lang_label(priCode);
     const char *secVal = strcmp(lang_iso2(secCode), "off") == 0 ? "None" : lang_label(secCode);
-    const char *subDefVal = lang_label(subCode);
+    int subEnOn = (subCode && *subCode && strcmp(subCode, "off") != 0 && strcmp(subCode, "none") != 0);
+    const char *subDefVal = subEnOn ? "Always On" : "Off";
 
     char szVal[16];
     snprintf(szVal, sizeof szVal, "%s%%", store_get("sub_size", "100"));
@@ -827,7 +823,7 @@ static void settings_draw(void) {
     float subH = 72.0f;
     draw_setting_row_h(ix, iy0 + 0 * subStep, iw, subH, "Primary Audio Language", "Preferred audio track & stream ranking language.", 0, 0, priVal, !topNav.active && inRight && rowIdx == 0);
     draw_setting_row_h(ix, iy0 + 1 * subStep, iw, subH, "Secondary Audio Language", "Fallback audio language when primary is unavailable.", 0, 0, secVal, !topNav.active && inRight && rowIdx == 1);
-    draw_setting_row_h(ix, iy0 + 2 * subStep, iw, subH, "Default Subtitles", "Automatically select this subtitle language on playback start.", 0, 0, subDefVal, !topNav.active && inRight && rowIdx == 2);
+    draw_setting_row_h(ix, iy0 + 2 * subStep, iw, subH, "English Subtitles", "Automatically turn on English subtitles when playback starts.", 1, subEnOn, subDefVal, !topNav.active && inRight && rowIdx == 2);
     draw_setting_row_h(ix, iy0 + 3 * subStep, iw, subH, "Subtitle Size", "Scale caption text size for comfortable 10-foot viewing.", 0, 0, szVal, !topNav.active && inRight && rowIdx == 3);
     draw_setting_row_h(ix, iy0 + 4 * subStep, iw, subH, "Subtitle Position", "Adjust vertical height of captions above the bottom edge.", 0, 0, posVal, !topNav.active && inRight && rowIdx == 4);
     draw_setting_row_h(ix, iy0 + 5 * subStep, iw, subH, "Subtitle Style", "Select text color and backdrop treatment for readability.", 0, 0, styVal, !topNav.active && inRight && rowIdx == 5);

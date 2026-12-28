@@ -1,11 +1,11 @@
 {
-  "versionCode": 167,
-  "versionName": "3.2.20",
+  "versionCode": 169,
+  "versionName": "3.2.21",
   "appName": "OpenTV",
   "channel": "v3-native",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/OpenTV-v3.apk",
-  "sha256": "cba120534ef9b4e4456880efd39f023ee12073a3fb5a145a73e659c06f465218",
+  "sha256": "5f90337deb293d54df9c8de57a83f831235ef40fe55b7184e6355c86c65d4b58",
   "githubUrl": "https://github.com/onetwoflick/OpenTV/tree/v3-native",
   "releaseDate": "2026-12-28",
-  "releaseNotes": "OpenTV v3.2.20 (hotfix promoted from Beta 27): Restore SubtitleView in front of SDL SurfaceView to fix invisible subtitles in IPTV and VOD regression from v3.2.19, while keeping seek-bar clipping when the OSD is open."
+  "releaseNotes": "OpenTV v3.2.21 (promoted from Beta 28): Replace 12-language subtitle selector in Settings with a simple English Subtitles Always On/Off toggle; nudge subtitles cleanly above the seek bar when the OSD is open instead of clipping them off."
 }

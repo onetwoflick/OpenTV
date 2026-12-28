@@ -1,3 +1,6 @@
+3.2.18-beta.28  ·  168
+Replace 12-language subtitle selector in Settings with a simple English Subtitles Always On/Off toggle; nudge subtitles cleanly above the seek bar when the OSD is open instead of clipping them off.
+
 3.2.18-beta.27  ·  166
 Hotfix: restore SubtitleView in front of SDL SurfaceView (fixes invisible subtitles in IPTV and VOD regression from Beta 26) while keeping seek-bar clipping when the OSD is open.
 

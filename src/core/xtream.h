@@ -2,6 +2,43 @@
 #define OTV_XTREAM_H
 
 #include <stddef.h>
+#include <stdint.h>
+
+#define OTV_URL_MAX          1536
+#define OTV_PROXY_HEADER_MAX 8
+#define OTV_SUB_MAX          16
+
+typedef struct {
+  char key[64];
+  char val[256];
+} OtvProxyHeader;
+
+typedef struct {
+  char id[64];
+  char url[OTV_URL_MAX];
+  char lang[16];
+  char label[64];
+} OtvSubtitle;
+
+typedef struct {
+  OtvSubtitle items[OTV_SUB_MAX];
+  int         count;
+} OtvSubtitleList;
+
+typedef struct {
+  OtvProxyHeader proxyHeaders[OTV_PROXY_HEADER_MAX];
+  int            nProxyHeaders;
+  int64_t        videoSize;
+  char           filename[256];
+  int            notWebReady;
+  char           bingeGroup[128];
+} OtvBehaviorHints;
+
+typedef struct {
+  OtvBehaviorHints hints;
+  OtvSubtitleList  subs;
+  int              isLive;
+} OtvPlaybackParams;
 
 typedef struct {
   char serverUrl[256];
@@ -15,7 +52,7 @@ typedef struct {
 } OtvConfig;
 
 typedef struct {
-  char url[512];
+  char url[OTV_URL_MAX];
   char quality[48];
   char feed[48];
 } OtvStream;
@@ -25,7 +62,7 @@ typedef struct {
   char rawTitle[256];
   char category[128];
   char logo[512];
-  char streamUrl[512];
+  char streamUrl[OTV_URL_MAX];
   char tvgId[128];
   char baseId[128];
   char country[8];
@@ -58,7 +95,7 @@ typedef struct {
   char duration[32];
   char ext[16];
   char thumb[512];
-  char streamUrl[512];
+  char streamUrl[OTV_URL_MAX];
 } OtvEpisode;
 
 typedef struct {

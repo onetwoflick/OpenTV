@@ -1,11 +1,11 @@
 {
-  "versionCode": 158,
-  "versionName": "3.2.18",
+  "versionCode": 165,
+  "versionName": "3.2.19",
   "appName": "OpenTV",
   "channel": "v3-native",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/OpenTV-v3.apk",
-  "sha256": "5cf279fdd825f33138c5ed8ad05e328a141aa1fac3ca40727fd02220473beb7e",
+  "sha256": "b4035be77d3e6db5504b1314c0b19ef6779426cb7646fd0443359d945f736896",
   "githubUrl": "https://github.com/onetwoflick/OpenTV/tree/v3-native",
-  "releaseDate": "2026-12-22",
-  "releaseNotes": "OpenTV v3.2.18: Added native press-and-hold OK (550ms) across Home rows: hold OK on Recent & Favourites to Favourite/Unfavourite or Remove recent channels, and hold OK on Continue Watching to jump straight to Details/Restart/Remove. Also added a Remove button on Recent Live TV cards."
+  "releaseDate": "2026-12-28",
+  "releaseNotes": "OpenTV v3.2.19 (promoted from Beta 26): Major UI overhaul with obsidian/slate styling, #00E5FF focus rings, horizontal top navigation bar, two-pane Settings with Catalog Manager and Playback Languages (Primary/Secondary Audio + Default Subtitles); Stremio Account Login/Addon Sync with expired session detection, manifest diffing, cacheMaxAge meta caching, and subtitle addon fetching; IPTV-independent TMDB/Cinemeta/Stremio catalogs with hybrid OTT-only Malayalam discovery and scrollable filter pills; TV series episodes for TMDB & Stremio catalogs; MediaFusion 1536-byte URLs, behaviorHints proxy headers, embedded subtitles, bingeGroup auto-select, full-pool stream ranking, ordered Media3 dual-audio fallback, and subtitles positioned underneath the transparent seek bar."
 }

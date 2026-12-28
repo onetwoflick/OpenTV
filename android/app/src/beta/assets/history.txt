@@ -1,3 +1,21 @@
+3.2.18-beta.26  ·  164
+Hybrid OTT-only Malayalam discovery (watch_region=IN monetization types plus strict digital release_type=4, merged/deduplicated and sorted by full release date); full-pool stream ranking before truncation with Primary/Secondary audio priority, bitrate estimates, CAM/TS/P2P/notWebReady penalties, behaviorHints proxy headers, embedded subtitles, and bingeGroup episode auto-select; Subtitles & Audio preferences (Primary Audio, Secondary Audio, Default Subtitles) pushed live to Media3 ExoPlayer with ordered track selection, external SRT/VTT subtitles, Stremio subtitle addon fetching, and SubtitleView positioned underneath the transparent seek bar; Stremio auth expiry detection (HTTP 401 / Session does not exist) with amber banner, addon sync hash dedup, and cacheMaxAge-aware meta LRU cache; widened URL buffers to 1536 bytes across streams, Continue Watching, live history, and player.
+
+3.2.18-beta.25  ·  163
+Restored horizontal top navigation bar (80px obsidian/slate bar with centered tabs, cyan focus rings, live clock) and full-width 56px overscan-safe layouts across Home, Browser, Search, Detail, and Settings; fixed Account & Sync 2D D-pad navigation so UP/DOWN reaches bottom action buttons and LEFT/RIGHT moves across side-by-side controls; fixed Stremio Password editor dialog label and password masking (Email/Password/AuthKey); fixed MediaFusion/Stremio long encrypted URL truncation, URL segment encoding, resource-level types/idPrefixes parsing, addon error/config notices, and RD/TB/AD stream markers; implemented full TV series seasons/episodes loading for TMDB and Stremio catalogs and fixed Stream Picker overlay drawing on series detail pages.
+
+3.2.18-beta.24  ·  162
+Fix Malayalam OTT filter pills (server-side TMDB queries no longer filtered locally or overwritten on pagination); smooth horizontally scrollable pill bar with steady inline loading; updated newest-first Malayalam discovery (last 12 months theatrical/digital, undated stubs excluded, 0-vote OTT drops shown); automatic retry for Stremio catalogs during startup sync; stop pagination when addon lacks skip; subtle year badges on poster cards.
+
+3.2.18-beta.23  ·  161
+Filter out search-only Stremio addon catalogs; infinite pagination (2,000+ movies); upgraded Malayalam OTT filters (watch_region=IN, flatrate|rent|buy, runtime>=60m, vote_count>=2, include_video=false) with quick filter pills (New OTT, 2026, 2025, Prime, Netflix, Hotstar, ManoramaMAX, SonyLIV, ZEE5, Sun NXT); two-level Catalog Manager in Settings > Catalogs & Addons with anti-clutter defaults (third-party catalogs OFF until enabled).
+
+3.2.18-beta.22  ·  160
+Stremio Account Login & Addon Sync (email/password or manual AuthKey), IPTV-independent Discover catalogs (TMDB Trending, Popular, Top Rated, New Malayalam Digital/OTT, Popular Malayalam, plus synced Stremio catalog addons with per-row toggles), and a unified direct-HTTPS Stream Picker feeding Media3 ExoPlayer (no P2P/BitTorrent).
+
+3.2.18-beta.21  ·  159
+Beta 21 Major Overhaul: Rich obsidian/slate theme with unmistakable electric-cyan (#00E5FF) + white-inner-edge D-pad focus rings and 1.06x scale-up; collapsible left-rail navigation sidebar; full-bleed cinematic Hero Banners on Home and Detail; strict viewport culling and image decode sizing; 4K playback memory leak fixes (Handler callbacks, OnLayoutChangeListener, surface/listener teardown, img.c OOM/LRU bounds); minimalist transparent OSD and polished Settings.
+
 3.2.17-beta.20  ·  157
 Added native press-and-hold OK (550ms) across Home rows: hold OK on Recent & Favourites to Favourite/Unfavourite or Remove recent channels, and hold OK on Continue Watching to jump straight to Details/Restart/Remove. Also added a Remove button on Recent Live TV cards.
 

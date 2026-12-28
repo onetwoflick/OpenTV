@@ -333,26 +333,38 @@ public class MainActivity extends SDLActivity {
 
     public static boolean editAccount(int field, byte[] initial, int limit) {
         MainActivity a = self;
-        if (a == null || a.isFinishing() || a.isDestroyed()) return false;
+        if (a == null || a.isFinishing() || a.isDestroyed() || field < 0 || field > 5) return false;
         accountEdit.set(null);
         a.runOnUiThread(() -> {
             if (a.isFinishing() || a.isDestroyed()) {
                 accountEdit.set(new byte[0]);
                 return;
             }
-            String title = new String[]{"Server URL", "Username", "Password"}[field];
+            String[] titles = {
+                    "Server URL", "Username", "Password",
+                    "Stremio Email", "Stremio Password", "Stremio AuthKey"
+            };
+            String[] hints = {
+                    "http://example.com:8080", "Enter username", "Enter password",
+                    "Enter Stremio email", "Enter Stremio password", "Paste authKey (optional)"
+            };
+            String title = titles[field];
             android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(
                     a, android.R.style.Theme_Material_Dialog_Alert);
             android.widget.EditText input = new android.widget.EditText(builder.getContext());
             input.setSingleLine(true);
+            input.setHint(hints[field]);
             input.setFocusableInTouchMode(true);
             input.setId(android.view.View.generateViewId());
             input.setSaveEnabled(false);
+            int variation = (field == 2 || field == 4 || field == 5)
+                    ? android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    : (field == 0 ? android.text.InputType.TYPE_TEXT_VARIATION_URI
+                    : (field == 3 ? android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                                  : android.text.InputType.TYPE_TEXT_VARIATION_NORMAL));
             input.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
                     android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS |
-                    (field == 2 ? android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD :
-                     field == 0 ? android.text.InputType.TYPE_TEXT_VARIATION_URI :
-                                  android.text.InputType.TYPE_TEXT_VARIATION_NORMAL));
+                    variation);
             input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE |
                     android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI |
                     android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);

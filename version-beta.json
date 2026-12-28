@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 157,
-  "versionName": "3.2.17-beta.20",
+  "versionCode": 164,
+  "versionName": "3.2.18-beta.26",
   "channel": "beta",
-  "releaseNotes": "Added native press-and-hold OK (550ms) across Home rows: hold OK on Recent & Favourites to Favourite/Unfavourite or Remove recent channels, and hold OK on Continue Watching to jump straight to Details/Restart/Remove. Also added a Remove button on Recent Live TV cards.",
+  "releaseNotes": "Hybrid OTT-only Malayalam discovery (watch_region=IN monetization types plus strict digital release_type=4, merged/deduplicated and sorted by full release date); full-pool stream ranking before truncation with Primary/Secondary audio priority, bitrate estimates, CAM/TS/P2P/notWebReady penalties, behaviorHints proxy headers, embedded subtitles, and bingeGroup episode auto-select; Subtitles & Audio preferences (Primary Audio, Secondary Audio, Default Subtitles) pushed live to Media3 ExoPlayer with ordered track selection, external SRT/VTT subtitles, Stremio subtitle addon fetching, and SubtitleView positioned underneath the transparent seek bar; Stremio auth expiry detection (HTTP 401 / Session does not exist) with amber banner, addon sync hash dedup, and cacheMaxAge-aware meta LRU cache; widened URL buffers to 1536 bytes across streams, Continue Watching, live history, and player.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "9524910440e1b716e3beb673852ada76e331ec96efdd22726f3203589de20483"
+  "sha256": "04b707f9f52e8b4392210ddfadc6c2b596ed33793580056250400e8956b6c530"
 }

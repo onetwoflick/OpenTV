@@ -629,6 +629,12 @@ void gfx_ring(float x, float y, float w, float h, float r, float t, uint32_t c) 
 void gfx_glare_at(float x, float y, float w, float h, float r, float pos, uint32_t c, float shift) { quadPad = shift; gfx_glare(x, y, w, h, r, pos, c); quadPad = 0; } /* its glint moved along (0 the corner, 1 the far end) */
 void gfx_glare(float x, float y, float w, float h, float r, float pos, uint32_t c) { if (invisible(c) || clipped_out(x, y, w, h)) return; batchOpaque = 0; quad(P_GLARE, 0, x, y, w, h, r, 0, pos, 1, c, c, c, c, 0, 0, 1, 1); }
 void gfx_ring_out(float x, float y, float w, float h, float r, float t, uint32_t c) { gfx_ring(x - t, y - t, w + 2 * t, h + 2 * t, r + t, t, c); }
+void gfx_focus_ring(float x, float y, float w, float h, float r, uint32_t accent) {
+  if (invisible(accent) || clipped_out(x - 10.0f, y - 10.0f, w + 20.0f, h + 20.0f)) return;
+  gfx_ring(x - 8.5f, y - 8.5f, w + 17.0f, h + 17.0f, r + 8.5f, 5.5f, col_alpha(accent, 0.20f));
+  gfx_ring_out(x, y, w, h, r, 3.5f, accent);
+  gfx_ring(x, y, w, h, r, 1.5f, RGBA(255, 255, 255, 220));
+}
 float gfx_opacity_now(void) { return curOpac; }
 void gfx_shadow(float x, float y, float w, float h, float r, float blur, uint32_t c) { if (invisible(c) || clipped_out(x - blur, y - blur, w + 2 * blur, h + 2 * blur)) return;
   if (!nine(CK_SHADOW, x, y, w, h, r, 0, blur, c, c, c, c)) quad(P_SHAPE, 0, x, y, w, h, r, blur, 0, blur + 1, c, c, c, c, 0, 0, 1, 1); }

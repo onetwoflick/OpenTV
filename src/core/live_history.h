@@ -18,7 +18,7 @@ typedef struct {
   char title[128];
   char category[96];
   char logo[512];
-  char streamUrl[512];
+  char streamUrl[OTV_URL_MAX];
   long streamId;
   int  isFav;
 } LiveHistItem;

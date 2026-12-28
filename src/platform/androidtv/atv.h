@@ -13,4 +13,9 @@ void atv_jstr(JNIEnv *e, jstring s, char *out, size_t cap);
 void atv_call_int(const char *name, int v);
 void atv_home_rows_tick(void);
 int  atv_home_link(const char *url);      /* a home-screen card's play link: 1 when it was one (homerows_atv.c) */            /* homerows_atv.c: the TV's home-screen rows, from plat_luna_pump */
+/* VideoPlane JNI contract extensions (implemented in VideoPlane.java & video_atv.c):
+   - static void setProxyHeaders(String headersBlock)   // "(Ljava/lang/String;)V"  newline-separated "Key: Value"
+   - static void setExternalSubs(String subsTsv)        // "(Ljava/lang/String;)V"  newline-separated "id\turl\tlang\tlabel"
+   - static void setPreferredAudio(String iso2)         // "(Ljava/lang/String;)V"  ISO 639-1 or ""
+   - static void setPreferredText(String iso2)          // "(Ljava/lang/String;)V"  ISO 639-1 or "off"/"" */
 #endif

@@ -218,7 +218,7 @@ public final class VideoPlane {
             androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE, safeEdge, null); }
     private static float subUp = 0.06f;   /* safe TV overscan bottom padding (the viewer's Position) */
     public static void subStyle(final int fg, final int edge, final int posPct) { run(() -> { subFg = fg; subEdge = edge; subUp = Math.max(0.05f, posPct / 100f);
-        if (subs != null) { subs.setStyle(subStyleOf(fg, edge, subBg)); subs.setBottomPaddingFraction(subUp); } }); }
+        if (subs != null) { subs.setStyle(subStyleOf(fg, edge, subBg)); subs.setBottomPaddingFraction(osdOpen ? Math.max(subUp, 0.25f) : subUp); } }); }
     public static void subSize(final int pct) { run(() -> { subSizePct = pct < 50 ? 50 : pct > 200 ? 200 : pct;
         if (subs != null) subs.setFractionalTextSize(0.0533f * (subSizePct / 100f)); }); }
     public static void subBg(final int bg) { run(() -> { subBg = bg;
@@ -228,18 +228,13 @@ public final class VideoPlane {
        window count as drawn everywhere, and Android then blends the whole window over the app's picture every frame
        (one full screen of composition for nothing: on a box drawing it in software, a large part of each frame).
        SubtitleView must stay in front of SDL's SurfaceView (bringToFront) or Android renders subtitles behind the
-       overlay surface where they are invisible; when the seek bar is open, clip strictly above it so text never
-       draws over the controls. */
+       overlay surface where they are invisible; when the seek bar is open, nudge bottom padding above it so
+       subtitle lines remain visible and readable instead of being clipped off. */
     private static boolean osdOpen = false;
     private static void applySubClip() {
         if (subs == null) return;
-        if (osdOpen && subs.getWidth() > 0 && subs.getHeight() > 0) {
-            /* Clip subtitles strictly above the VOD bottom bar (hy = 770 / 1080) so they sit under it. */
-            int bottom = Math.round(subs.getHeight() * (820f / 1080f));
-            subs.setClipBounds(new android.graphics.Rect(0, 0, subs.getWidth(), bottom));
-        } else {
-            subs.setClipBounds(null);
-        }
+        subs.setClipBounds(null);
+        subs.setBottomPaddingFraction(osdOpen ? Math.max(subUp, 0.25f) : subUp);
     }
     public static void setOsdOpen(final boolean open) {
         if (osdOpen == open) return;

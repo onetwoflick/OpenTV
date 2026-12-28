@@ -227,12 +227,19 @@ public final class VideoPlane {
     /* the lines Media3 reads itself. The view is hidden while it has none: a shown full-screen view that draws makes the
        window count as drawn everywhere, and Android then blends the whole window over the app's picture every frame
        (one full screen of composition for nothing: on a box drawing it in software, a large part of each frame).
-       It sits right above the video SurfaceView and underneath SDL's translucent overlay surface (so subtitles stay
-       cleanly in the lower safe area underneath the transparent seek bar, never clipped or pushed up over the picture). */
+       SubtitleView must stay in front of SDL's SurfaceView (bringToFront) or Android renders subtitles behind the
+       overlay surface where they are invisible; when the seek bar is open, clip strictly above it so text never
+       draws over the controls. */
     private static boolean osdOpen = false;
     private static void applySubClip() {
         if (subs == null) return;
-        subs.setClipBounds(null);
+        if (osdOpen && subs.getWidth() > 0 && subs.getHeight() > 0) {
+            /* Clip subtitles strictly above the VOD bottom bar (hy = 770 / 1080) so they sit under it. */
+            int bottom = Math.round(subs.getHeight() * (820f / 1080f));
+            subs.setClipBounds(new android.graphics.Rect(0, 0, subs.getWidth(), bottom));
+        } else {
+            subs.setClipBounds(null);
+        }
     }
     public static void setOsdOpen(final boolean open) {
         if (osdOpen == open) return;
@@ -243,7 +250,7 @@ public final class VideoPlane {
         if (subs == null) return; subs.setCues(c);
         int v = c == null || c.isEmpty() ? android.view.View.INVISIBLE : android.view.View.VISIBLE;
         if (subs.getVisibility() != v) subs.setVisibility(v);
-        if (v == android.view.View.VISIBLE) applySubClip(); }
+        if (v == android.view.View.VISIBLE) { subs.bringToFront(); applySubClip(); } }
 
     private static void detachViews() {
         ViewGroup root = MainActivity.layout();
@@ -325,13 +332,13 @@ public final class VideoPlane {
         view = new SurfaceView(a);
         box.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
         root.addView(box, 0, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));   /* under SDL's surface */
-        subs = new SubtitleView(a);   /* sits above video SurfaceView (index 0) and underneath SDL's translucent seek bar overlay */
+        subs = new SubtitleView(a);   /* must stay in front of SDL's SurfaceView so subtitles are visible */
         subs.setStyle(subStyleOf(subFg, subEdge, subBg));
         subs.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         subs.setApplyEmbeddedStyles(false); subs.setApplyEmbeddedFontSizes(false); subs.setFractionalTextSize(0.0533f * (subSizePct / 100f)); subs.setBottomPaddingFraction(subUp);
         subs.setVisibility(android.view.View.INVISIBLE);   /* (shown only while it has lines: see cues()) */
-        int subInsertIdx = Math.min(1, root.getChildCount());
-        root.addView(subs, subInsertIdx, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(subs, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        subs.bringToFront();
         layoutListener = (v, l, t, r, b, ol, ot, or, ob) -> { applyPlace(); applySubClip(); };
         root.addOnLayoutChangeListener(layoutListener);
 

@@ -1,3 +1,6 @@
+3.2.18-beta.27  ·  166
+Hotfix: restore SubtitleView in front of SDL SurfaceView (fixes invisible subtitles in IPTV and VOD regression from Beta 26) while keeping seek-bar clipping when the OSD is open.
+
 3.2.18-beta.26  ·  164
 Hybrid OTT-only Malayalam discovery (watch_region=IN monetization types plus strict digital release_type=4, merged/deduplicated and sorted by full release date); full-pool stream ranking before truncation with Primary/Secondary audio priority, bitrate estimates, CAM/TS/P2P/notWebReady penalties, behaviorHints proxy headers, embedded subtitles, and bingeGroup episode auto-select; Subtitles & Audio preferences (Primary Audio, Secondary Audio, Default Subtitles) pushed live to Media3 ExoPlayer with ordered track selection, external SRT/VTT subtitles, Stremio subtitle addon fetching, and SubtitleView positioned underneath the transparent seek bar; Stremio auth expiry detection (HTTP 401 / Session does not exist) with amber banner, addon sync hash dedup, and cacheMaxAge-aware meta LRU cache; widened URL buffers to 1536 bytes across streams, Continue Watching, live history, and player.
 

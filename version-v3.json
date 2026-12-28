@@ -1,11 +1,11 @@
 {
-  "versionCode": 165,
-  "versionName": "3.2.19",
+  "versionCode": 167,
+  "versionName": "3.2.20",
   "appName": "OpenTV",
   "channel": "v3-native",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/OpenTV-v3.apk",
-  "sha256": "b4035be77d3e6db5504b1314c0b19ef6779426cb7646fd0443359d945f736896",
+  "sha256": "cba120534ef9b4e4456880efd39f023ee12073a3fb5a145a73e659c06f465218",
   "githubUrl": "https://github.com/onetwoflick/OpenTV/tree/v3-native",
   "releaseDate": "2026-12-28",
-  "releaseNotes": "OpenTV v3.2.19 (promoted from Beta 26): Major UI overhaul with obsidian/slate styling, #00E5FF focus rings, horizontal top navigation bar, two-pane Settings with Catalog Manager and Playback Languages (Primary/Secondary Audio + Default Subtitles); Stremio Account Login/Addon Sync with expired session detection, manifest diffing, cacheMaxAge meta caching, and subtitle addon fetching; IPTV-independent TMDB/Cinemeta/Stremio catalogs with hybrid OTT-only Malayalam discovery and scrollable filter pills; TV series episodes for TMDB & Stremio catalogs; MediaFusion 1536-byte URLs, behaviorHints proxy headers, embedded subtitles, bingeGroup auto-select, full-pool stream ranking, ordered Media3 dual-audio fallback, and subtitles positioned underneath the transparent seek bar."
+  "releaseNotes": "OpenTV v3.2.20 (hotfix promoted from Beta 27): Restore SubtitleView in front of SDL SurfaceView to fix invisible subtitles in IPTV and VOD regression from v3.2.19, while keeping seek-bar clipping when the OSD is open."
 }

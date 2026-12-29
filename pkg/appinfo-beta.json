@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.18-beta.31",
-  "versionCode": 174,
-  "releaseNotes": "Remove client-side sorting on Stremio source lists so streams appear in the exact order returned by your configured Stremio addons.",
+  "version": "3.2.18-beta.39",
+  "versionCode": 183,
+  "releaseNotes": "Gentler VLC-like VOD buffering (4s start / 4s rebuffer instead of 8s pauses) with deeper warm-socket buffer window (60s min / 150s max / 15s back buffer, still capped at 48MB on 2GB TVs) so small skips stay instant without re-triggering server pacing.",
   "title": "OpenTV Beta"
 }

@@ -1,3 +1,27 @@
+3.2.18-beta.39  ·  183
+Gentler VLC-like VOD buffering (4s start / 4s rebuffer instead of 8s pauses) with deeper warm-socket buffer window (60s min / 150s max / 15s back buffer, still capped at 48MB on 2GB TVs) so small skips stay instant without re-triggering server pacing.
+
+3.2.18-beta.38  ·  182
+Hotfix: remove multi-threaded PrefetchDataSource that triggered OkHttp AsyncTimeout Unbalanced enter/exit playback errors in Beta 37; keep Beta 36's fast RedirectCacheDataSource, 48MB RAM cap, and live KB/s net_rate telemetry.
+
+3.2.18-beta.37  ·  181
+Add dedicated 4MB background HTTP read-ahead ring buffer (64KB bursts) on VOD so the TCP socket drains continuously like VLC instead of idling between ExoPlayer reads; add live KB/s net_rate telemetry.
+
+3.2.18-beta.36  ·  180
+Cap VOD buffer safely at 48MB on 2GB TV boxes to eliminate 93MB GC pauses on 4K streams; add lightweight 302-redirect caching (no 16MB chunking) so out-of-buffer seeks go straight to the edge server; skip MkvSeekHead wrapper on MP4/MOV/M4V files; avoid redundant layout updates during playback.
+
+3.2.18-beta.35  ·  179
+Debounce VOD fast-forward/rewind seeks (350ms, matching Stremio Origin) so rapid taps send one Range request instead of aborting multiple sockets; pull larger 2MB continuous bursts via ProgressiveMediaSource with explicit keep-alive/identity headers; add seek-ready latency logging.
+
+3.2.18-beta.34  ·  178
+Use CLOSEST_SYNC keyframe seeking on VOD for instant fast-forward recovery and eliminate double-load buffering on Continue Watching by passing resume position directly into ExoPlayer load().
+
+3.2.18-beta.33  ·  177
+Match VOD start buffer (playBufMs) to rebuffer cushion (8s) so initial playback and fast-forward seeks fill once and play lag-free without a mid-stream stall.
+
+3.2.18-beta.32  ·  176
+Fix VOD 3-second rebuffer loop after start/seek by raising VOD playback buffer cushion to 5s start / 8s rebuffer / 45s min / 120s max so TCP slow-start ramps up smoothly before draining.
+
 3.2.18-beta.31  ·  174
 Remove client-side sorting on Stremio source lists so streams appear in the exact order returned by your configured Stremio addons.
 

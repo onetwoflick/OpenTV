@@ -1,11 +1,11 @@
 {
-  "versionCode": 175,
-  "versionName": "3.2.24",
+  "versionCode": 184,
+  "versionName": "3.2.25",
   "appName": "OpenTV",
   "channel": "v3-native",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/OpenTV-v3.apk",
-  "sha256": "60f91423e3ac5356dc72c98c1bd1a7cf4b9784663e0fd2dad317a4b2d80df288",
+  "sha256": "c21c93adf929ab03ba5bcf57e90d610d86491db4d206abc9470ca7dc3cc1e7d0",
   "githubUrl": "https://github.com/onetwoflick/OpenTV/tree/v3-native",
-  "releaseDate": "2026-12-28",
-  "releaseNotes": "OpenTV v3.2.24 (promoted from Beta 31): Remove client-side sorting on Stremio source lists so streams appear in the exact order returned by your configured Stremio addons."
+  "releaseDate": "2026-12-29",
+  "releaseNotes": "OpenTV v3.2.25 (promoted from Beta 39): Smoother IPTV VOD buffering & seeking with RedirectCacheDataSource (47% faster out-of-buffer seeks, no 16MB chunking), 48MB RAM-safe buffer cap on 2GB TVs, 350ms seek debouncing, CLOSEST_SYNC keyframe seeking, direct Continue Watching resume (no double-load), gentler 4s start / 4s rebuffer tuning with 60s/150s/15s warm-socket window, plain MP4 extractor, and redundant layout/log cleanup."
 }

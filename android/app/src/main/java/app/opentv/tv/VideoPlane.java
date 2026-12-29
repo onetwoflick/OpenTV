@@ -356,9 +356,9 @@ public final class VideoPlane {
         /* as much as the box can spare: a remux at 40-60 Mbit/s needs tens of MB to ride out a slow second (12 MB was two
            seconds of it). The size for the box's memory, then no more than what is free now, less the system's own low
            mark and room for the video decoder */
-        int tierMb = memMb > 0 && memMb < 1300 ? 64 : memMb < 2600 ? 144 : memMb < 4600 ? 256 : 384;
+        int tierMb = memMb > 0 && memMb < 1300 ? 32 : memMb < 2600 ? 48 : memMb < 4600 ? 128 : 256;
         int reserveMb = 200;
-        int bufMb = freeMb < 0 ? (memMb > 0 && memMb < 1300 ? 24 : memMb < 2600 ? 64 : 96) : (int) Math.max(32, Math.min(tierMb, freeMb - reserveMb));
+        int bufMb = freeMb < 0 ? (memMb > 0 && memMb < 1300 ? 24 : memMb < 2600 ? 48 : 96) : (int) Math.max(24, Math.min(tierMb, freeMb - reserveMb));
         long heapMb = Runtime.getRuntime().maxMemory() / (1024 * 1024); int heapCap = heapMb > 0 ? (int) Math.max(24, heapMb / 2) : bufMb;
         if (bufMb > heapCap) bufMb = heapCap;
         int liveCapMb = liveBufMode == 0 ? 16 : liveBufMode == 2 ? 40 : 24;
@@ -367,13 +367,13 @@ public final class VideoPlane {
         MainActivity.log("[video] player buffer " + bufMb + " MB (live=" + live + ", mode=" + liveBufMode + ", " + memMb + " MB RAM, " + freeMb + " MB free, heap " + heapMb + " MB)");
         builtLive = live;
         builtLiveBuf = liveBufMode;
-        int minBufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 4000 : 2500) : 25000;
-        int maxBufMs = live ? (liveBufMode == 0 ? 8000 : liveBufMode == 2 ? 25000 : 15000) : 90000;
-        int playBufMs = live ? (liveBufMode == 0 ? 750 : liveBufMode == 2 ? 1500 : 1000) : 2000;
-        int rebufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 3500 : 2000) : 3500;
+        int minBufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 4000 : 2500) : 60000;
+        int maxBufMs = live ? (liveBufMode == 0 ? 8000 : liveBufMode == 2 ? 25000 : 15000) : 150000;
+        int playBufMs = live ? (liveBufMode == 0 ? 750 : liveBufMode == 2 ? 1500 : 1000) : 4000;
+        int rebufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 3500 : 2000) : 4000;
         DefaultLoadControl lc = new DefaultLoadControl.Builder()
             .setBufferDurationsMs(minBufMs, maxBufMs, playBufMs, rebufMs)
-            .setBackBuffer(live ? 0 : 4000, false)
+            .setBackBuffer(live ? 0 : 15000, false)
             .setTargetBufferBytes(bufBytes)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build();
@@ -385,6 +385,7 @@ public final class VideoPlane {
             .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(6)); /* (Matroska: an index listed in a second SeekHead found too) */
         player = new ExoPlayer.Builder(a, rf).setTrackSelector(selector).setLoadControl(lc).setMediaSourceFactory(msf)
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS).build();
+        player.setSeekParameters(live ? androidx.media3.exoplayer.SeekParameters.DEFAULT : androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC);
         if (rate != 1f) { applied = rate; player.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(rate)); } /* (the speed kept over a new player: one let go on a small box in the background, or rebuilt for DTS) */
         /* what the logs need to tell a stutter's cause: the decoder (a box's own, or software), frames dropped (the decoder or
            the box too slow), and each wait for data once the picture runs (the source too slow) */
@@ -516,18 +517,36 @@ public final class VideoPlane {
     /* what the next load is (video_atv.c, before each load): a film the player opened (1), or the home screen's trailer (0) */
     private static volatile boolean film;
     public static void setFilm(int on) { film = on != 0; }
-    private static long loadAt, bufFrom; /* (the timeline: when the load was asked, when a buffering began) */
+    private static long loadAt, bufFrom; /* (the timeline: when the load was asked, when buffering began) */
     private static MediaSource buildMediaSource(MainActivity a, MediaItem item, boolean isLive, Map<String, String> hdrs) {
+        Map<String, String> reqHdrs = new LinkedHashMap<>();
+        reqHdrs.put("Connection", "keep-alive");
+        reqHdrs.put("Accept-Encoding", "identity");
+        if (hdrs != null && !hdrs.isEmpty()) reqHdrs.putAll(hdrs);
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setUserAgent("VLC/3.0.20 LibVLC/3.0.20")
             .setConnectTimeoutMs(20000)
             .setReadTimeoutMs(30000)
-            .setDefaultRequestProperties(hdrs != null ? hdrs : Collections.emptyMap());
-        DataSource.Factory dsFactory = new DefaultDataSource.Factory(a, http);
+            .setDefaultRequestProperties(reqHdrs);
+        DataSource.Factory dsFactory = isLive
+            ? new DefaultDataSource.Factory(a, http)
+            : new DefaultDataSource.Factory(a, () -> new RedirectCacheDataSource(http.createDataSource()));
         DefaultExtractorsFactory ex = new DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true);
-        return new DefaultMediaSourceFactory(dsFactory, new MkvSeekHead.Factory(ex))
-            .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(6))
+        DefaultLoadErrorHandlingPolicy errPol = new DefaultLoadErrorHandlingPolicy(6);
+        String u = item.localConfiguration != null && item.localConfiguration.uri != null
+            ? item.localConfiguration.uri.toString().toLowerCase(Locale.ROOT) : "";
+        boolean isAdaptive = u.contains(".m3u8") || u.contains(".mpd") || u.contains("/hls") || u.contains("/dash");
+        boolean isMp4 = u.contains(".mp4") || u.contains(".m4v") || u.contains(".mov");
+        androidx.media3.extractor.ExtractorsFactory ef = isMp4 ? ex : new MkvSeekHead.Factory(ex);
+        if (!isLive && !isAdaptive) {
+            return new androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(dsFactory, ef)
+                .setContinueLoadingCheckIntervalBytes(2 * 1024 * 1024)
+                .setLoadErrorHandlingPolicy(errPol)
+                .createMediaSource(item);
+        }
+        return new DefaultMediaSourceFactory(dsFactory, ef)
+            .setLoadErrorHandlingPolicy(errPol)
             .createMediaSource(item);
     }
 
@@ -645,10 +664,19 @@ public final class VideoPlane {
             fw = Math.round(bw / p[2]); fh = Math.round(bh / p[3]); fx = -Math.round(p[0] * fw); fy = -Math.round(p[1] * fh);
         }
         ViewGroup.LayoutParams bl = box.getLayoutParams();
-        MainActivity.log("[video] place box " + bx + "," + by + " " + bw + "x" + bh + " frame " + fx + "," + fy + " " + fw + "x" + fh + " (root " + W + "x" + H + ", video " + vw + "x" + vh + ")");
-        box.setX(bx); box.setY(by); if (bl.width != bw || bl.height != bh) { bl.width = bw; bl.height = bh; box.setLayoutParams(bl); }
         FrameLayout.LayoutParams vl = (FrameLayout.LayoutParams) view.getLayoutParams();
-        if (vl.width != fw || vl.height != fh || vl.leftMargin != fx || vl.topMargin != fy) { vl.width = fw; vl.height = fh; vl.leftMargin = fx; vl.topMargin = fy; view.setLayoutParams(vl); }
+        boolean boxChanged = (bl.width != bw || bl.height != bh || box.getX() != bx || box.getY() != by);
+        boolean vidChanged = (vl.width != fw || vl.height != fh || vl.leftMargin != fx || vl.topMargin != fy);
+        if (!boxChanged && !vidChanged) return;
+        MainActivity.log("[video] place box " + bx + "," + by + " " + bw + "x" + bh + " frame " + fx + "," + fy + " " + fw + "x" + fh + " (root " + W + "x" + H + ", video " + vw + "x" + vh + ")");
+        if (boxChanged) {
+            box.setX(bx); box.setY(by);
+            if (bl.width != bw || bl.height != bh) { bl.width = bw; bl.height = bh; box.setLayoutParams(bl); }
+        }
+        if (vidChanged) {
+            vl.width = fw; vl.height = fh; vl.leftMargin = fx; vl.topMargin = fy;
+            view.setLayoutParams(vl);
+        }
     }
 
     /* poll: state, position ms, duration ms, buffered ms, width, height, first frame shown, has media, seeking, fps x1000, sound unsupported, changed */
@@ -748,6 +776,74 @@ public final class VideoPlane {
 
     /* Reads progressive VOD streams in 4 MB HTTP Range chunks so IPTV proxies/CDNs never throttle or stall
        a single long-lived open socket after 30-45 minutes. Transparently falls back to single stream if Range unsupported. */
+    /* Lightweight 302-redirect caching wrapper WITHOUT forced 16MB byte-range chunking. */
+    private static final class RedirectCacheDataSource extends BaseDataSource {
+        private final HttpDataSource upstream;
+        private boolean started;
+        private Uri origUri;
+
+        RedirectCacheDataSource(HttpDataSource upstream) {
+            super(true);
+            this.upstream = upstream;
+        }
+
+        @Override public long open(DataSpec dataSpec) throws IOException {
+            origUri = dataSpec.uri;
+            started = false;
+            transferInitializing(dataSpec);
+            Uri cached = ChunkedVodDataSource.cachedRedirect(origUri);
+            DataSpec target = (cached != null) ? dataSpec.buildUpon().setUri(cached).build() : dataSpec;
+            try {
+                long res = upstream.open(target);
+                Uri finalUri = upstream.getUri();
+                if (finalUri != null && origUri != null && !finalUri.equals(origUri)) {
+                    ChunkedVodDataSource.saveRedirect(origUri, finalUri);
+                }
+                started = true;
+                transferStarted(dataSpec);
+                return res;
+            } catch (HttpDataSource.InvalidResponseCodeException e) {
+                if (cached != null && (e.responseCode == 403 || e.responseCode == 404 || e.responseCode == 410)) {
+                    ChunkedVodDataSource.dropRedirect(origUri);
+                    try { upstream.close(); } catch (IOException ignored) { }
+                    long res = upstream.open(dataSpec);
+                    Uri finalUri = upstream.getUri();
+                    if (finalUri != null && origUri != null && !finalUri.equals(origUri)) {
+                        ChunkedVodDataSource.saveRedirect(origUri, finalUri);
+                    }
+                    started = true;
+                    transferStarted(dataSpec);
+                    return res;
+                }
+                throw e;
+            }
+        }
+
+        @Override public int read(byte[] buffer, int offset, int length) throws IOException {
+            int r = upstream.read(buffer, offset, length);
+            if (r > 0) bytesTransferred(r);
+            return r;
+        }
+
+        @Override public Uri getUri() {
+            Uri u = upstream.getUri();
+            return u != null ? u : origUri;
+        }
+
+        @Override public Map<String, List<String>> getResponseHeaders() {
+            return upstream.getResponseHeaders();
+        }
+
+        @Override public void close() {
+            origUri = null;
+            try { upstream.close(); } catch (IOException ignored) { }
+            if (started) {
+                started = false;
+                transferEnded();
+            }
+        }
+    }
+
     private static final class ChunkedVodDataSource extends BaseDataSource {
         private static final long CHUNK_BYTES = 16L * 1024L * 1024L;
         private static final long REDIRECT_TTL_MS = 120_000L;

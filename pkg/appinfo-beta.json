@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.18-beta.29",
-  "versionCode": 170,
-  "releaseNotes": "Unified low-RAM Search overhaul: single IPTV search across Movies, Series & Live TV with sequential background indexing and compact 12-byte index hits (cuts peak TV RAM spikes); separate Free & Stremio search querying TMDB /search/multi + synced Stremio search addons (append-only late results, notice filtering, TMDB pagination); quick IPTV | Free & Stremio mode toggle pill; All/Movies/Series/Live TV filter pills with live counts; progressive top-40 batching with scroll-to-load-more, type/year badges, and poster cleanup on exit.",
+  "version": "3.2.18-beta.30",
+  "versionCode": 172,
+  "releaseNotes": "Fix IPTV VOD buffering loops by switching from forced 16MB byte-range chunking to direct persistent HTTP streaming (matching Stremio Origin) with 20s/30s timeouts and tuned VOD LoadControl (25s/90s/2s/3.5s); allow D-pad Up or Down to show the seek bar in VOD and dismiss the Playback Info box cleanly to open the seek bar.",
   "title": "OpenTV Beta"
 }

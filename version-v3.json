@@ -1,11 +1,11 @@
 {
-  "versionCode": 171,
-  "versionName": "3.2.22",
+  "versionCode": 173,
+  "versionName": "3.2.23",
   "appName": "OpenTV",
   "channel": "v3-native",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/OpenTV-v3.apk",
-  "sha256": "a4b7ea425fe5d1843384a788359b161fba3f52d14c845dc49c32bdf1833f0167",
+  "sha256": "8c350d9091a9c4f5e0f4afd92dc011210095e20fcace9c7d2cc195bb396996fd",
   "githubUrl": "https://github.com/onetwoflick/OpenTV/tree/v3-native",
   "releaseDate": "2026-12-28",
-  "releaseNotes": "OpenTV v3.2.22 (promoted from Beta 29): Unified low-RAM Search overhaul: single IPTV search across Movies, Series & Live TV with sequential background indexing and compact 12-byte index hits (cuts peak TV RAM spikes); separate Free & Stremio search querying TMDB /search/multi + synced Stremio search addons (append-only late results, notice filtering, TMDB pagination); quick IPTV | Free & Stremio mode toggle pill; All/Movies/Series/Live TV filter pills with live counts; progressive top-40 batching with scroll-to-load-more, type/year badges, and poster cleanup on exit."
+  "releaseNotes": "OpenTV v3.2.23 (promoted from Beta 30): Fix IPTV VOD buffering loops by switching from forced 16MB byte-range chunking to direct persistent HTTP streaming (matching Stremio Origin) with 20s/30s timeouts and tuned VOD LoadControl (25s/90s/2s/3.5s); allow D-pad Up or Down to show the seek bar in VOD and dismiss the Playback Info box cleanly to open the seek bar."
 }

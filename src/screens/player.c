@@ -504,7 +504,16 @@ static int panel_key(int k) {
     sound_play(SND_TAB);
     return 1;
   }
-  if (panelMode == 3) { if (k == K_BACK || k == K_OK || k == K_INFO) { panelMode = 0; show_osd(4.0f); sound_play(SND_TAB); } return 1; }
+  if (panelMode == 3) {
+    if (k == K_BACK || k == K_OK || k == K_INFO || k == K_UP || k == K_DOWN || k == K_LEFT || k == K_RIGHT) {
+      panelMode = 0;
+      osdRow = 0;
+      show_osd(4.5f);
+      sound_play(SND_TAB);
+      return 1;
+    }
+    return 1;
+  }
   if (total <= 0) { panelMode = 0; return 1; }
   if (k == K_UP) {
     panelIdx = (panelIdx - 1 + total) % total;
@@ -972,7 +981,19 @@ int player_key(int k) {
   }
 
   /* osdRow == 0 (Seek bar & quick playback) */
+  if (k == K_UP) {
+    osdRow = 0;
+    show_osd(5.0f);
+    sound_focus();
+    return 1;
+  }
   if (k == K_DOWN) {
+    if (!osdVisible) {
+      osdRow = 0;
+      show_osd(5.0f);
+      sound_focus();
+      return 1;
+    }
     osdRow = 1;
     show_osd(5.0f);
     sound_focus();

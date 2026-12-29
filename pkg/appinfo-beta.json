@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.18-beta.37",
-  "versionCode": 181,
-  "releaseNotes": "Add dedicated 4MB background HTTP read-ahead ring buffer (64KB bursts) on VOD so the TCP socket drains continuously like VLC instead of idling between ExoPlayer reads; add live KB/s net_rate telemetry.",
+  "version": "3.2.18-beta.38",
+  "versionCode": 182,
+  "releaseNotes": "Hotfix: remove multi-threaded PrefetchDataSource that triggered OkHttp AsyncTimeout Unbalanced enter/exit playback errors in Beta 37; keep Beta 36's fast RedirectCacheDataSource, 48MB RAM cap, and live KB/s net_rate telemetry.",
   "title": "OpenTV Beta"
 }

@@ -537,7 +537,7 @@ public final class VideoPlane {
             .setDefaultRequestProperties(reqHdrs);
         DataSource.Factory dsFactory = isLive
             ? new DefaultDataSource.Factory(a, http)
-            : new DefaultDataSource.Factory(a, () -> new PrefetchDataSource(new RedirectCacheDataSource(http.createDataSource())));
+            : new DefaultDataSource.Factory(a, () -> new RedirectCacheDataSource(http.createDataSource()));
         DefaultExtractorsFactory ex = new DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true);
         DefaultLoadErrorHandlingPolicy errPol = new DefaultLoadErrorHandlingPolicy(6);
         String u = item.localConfiguration != null && item.localConfiguration.uri != null
@@ -782,147 +782,13 @@ public final class VideoPlane {
 
     /* Reads progressive VOD streams in 4 MB HTTP Range chunks so IPTV proxies/CDNs never throttle or stall
        a single long-lived open socket after 30-45 minutes. Transparently falls back to single stream if Range unsupported. */
-    /* Dedicated background read-ahead ring buffer (4 MB, 64 KB bursts) for VOD, matching VLC's
-       continuous HTTP socket draining so the TCP window never collapses between extractor reads. */
-    private static final class PrefetchDataSource extends BaseDataSource {
-        private static final int RING_BYTES = 4 * 1024 * 1024;
-        private static final int READ_CHUNK = 64 * 1024;
-
-        private final DataSource upstream;
-        private final byte[] ring = new byte[RING_BYTES];
-        private final Object lock = new Object();
-        private int head = 0, tail = 0, count = 0;
-        private volatile boolean closed = false;
-        private boolean eof = false;
-        private IOException ioErr = null;
-        private Thread reader;
-        private boolean started = false;
-        private Uri uri;
-        private long openedAtMs = 0, bytesTotal = 0, lastLogMs = 0;
-
-        PrefetchDataSource(DataSource upstream) {
-            super(true);
-            this.upstream = upstream;
-        }
-
-        @Override public long open(DataSpec dataSpec) throws IOException {
-            uri = dataSpec.uri;
-            started = false;
-            closed = false;
-            eof = false;
-            ioErr = null;
-            head = tail = count = 0;
-            openedAtMs = android.os.SystemClock.elapsedRealtime();
-            lastLogMs = openedAtMs;
-            bytesTotal = 0;
-            transferInitializing(dataSpec);
-            long res = upstream.open(dataSpec);
-            Uri u = upstream.getUri();
-            if (u != null) uri = u;
-            started = true;
-            transferStarted(dataSpec);
-            reader = new Thread(this::pump, "otv-prefetch");
-            reader.setDaemon(true);
-            reader.start();
-            return res;
-        }
-
-        private void pump() {
-            byte[] tmp = new byte[READ_CHUNK];
-            try {
-                while (!closed) {
-                    int space;
-                    synchronized (lock) {
-                        while (!closed && count >= RING_BYTES) {
-                            try { lock.wait(50); } catch (InterruptedException ignored) { }
-                        }
-                        if (closed) return;
-                        space = Math.min(READ_CHUNK, RING_BYTES - count);
-                    }
-                    int r = upstream.read(tmp, 0, space);
-                    if (r == C.RESULT_END_OF_INPUT) {
-                        synchronized (lock) { eof = true; lock.notifyAll(); }
-                        return;
-                    }
-                    if (r > 0) {
-                        synchronized (lock) {
-                            int first = Math.min(r, RING_BYTES - tail);
-                            System.arraycopy(tmp, 0, ring, tail, first);
-                            if (r > first) System.arraycopy(tmp, first, ring, 0, r - first);
-                            tail = (tail + r) % RING_BYTES;
-                            count += r;
-                            bytesTotal += r;
-                            lock.notifyAll();
-                        }
-                        long now = android.os.SystemClock.elapsedRealtime();
-                        if (now - lastLogMs >= 5000) {
-                            long dt = Math.max(1L, now - openedAtMs);
-                            MainActivity.log("[video] ev net_rate " + (bytesTotal / dt) + " KB/s (" + (bytesTotal / (1024 * 1024)) + " MB)");
-                            lastLogMs = now;
-                        }
-                    }
-                }
-            } catch (IOException e) {
-                synchronized (lock) {
-                    if (!closed) ioErr = e;
-                    eof = true;
-                    lock.notifyAll();
-                }
-            }
-        }
-
-        @Override public int read(byte[] buffer, int offset, int length) throws IOException {
-            if (length == 0) return 0;
-            synchronized (lock) {
-                while (count == 0 && !eof && ioErr == null && !closed) {
-                    try { lock.wait(50); } catch (InterruptedException ignored) { }
-                }
-                if (count == 0) {
-                    if (ioErr != null) throw ioErr;
-                    return C.RESULT_END_OF_INPUT;
-                }
-                int n = Math.min(length, count);
-                int first = Math.min(n, RING_BYTES - head);
-                System.arraycopy(ring, head, buffer, offset, first);
-                if (n > first) System.arraycopy(ring, 0, buffer, offset + first, n - first);
-                head = (head + n) % RING_BYTES;
-                count -= n;
-                lock.notifyAll();
-                bytesTransferred(n);
-                return n;
-            }
-        }
-
-        @Override public Uri getUri() { return uri; }
-        @Override public Map<String, List<String>> getResponseHeaders() { return upstream.getResponseHeaders(); }
-
-        @Override public void close() {
-            closed = true;
-            synchronized (lock) { lock.notifyAll(); }
-            Thread t = reader;
-            reader = null;
-            if (t != null) {
-                t.interrupt();
-            }
-            try { upstream.close(); } catch (IOException ignored) { }
-            if (t != null && t != Thread.currentThread()) {
-                try { t.join(250); } catch (InterruptedException ignored) { }
-            }
-            uri = null;
-            if (started) {
-                started = false;
-                transferEnded();
-            }
-        }
-    }
-
     /* Lightweight 302-redirect caching wrapper WITHOUT forced 16MB byte-range chunking.
-       On out-of-buffer seeks, opens the resolved edge server directly (saving a redirect/auth round-trip)
-       and falls back transparently to the original URL if the cached redirect expires (403/404/410). */
+       Single-threaded (safe with Android OkHttp AsyncTimeout) + live KB/s net_rate telemetry. */
     private static final class RedirectCacheDataSource extends BaseDataSource {
         private final HttpDataSource upstream;
         private boolean started;
         private Uri origUri;
+        private long openedAtMs, bytesTotal, lastLogMs;
 
         RedirectCacheDataSource(HttpDataSource upstream) {
             super(true);
@@ -932,6 +798,9 @@ public final class VideoPlane {
         @Override public long open(DataSpec dataSpec) throws IOException {
             origUri = dataSpec.uri;
             started = false;
+            openedAtMs = android.os.SystemClock.elapsedRealtime();
+            lastLogMs = openedAtMs;
+            bytesTotal = 0;
             transferInitializing(dataSpec);
             Uri cached = ChunkedVodDataSource.cachedRedirect(origUri);
             DataSpec target = (cached != null) ? dataSpec.buildUpon().setUri(cached).build() : dataSpec;
@@ -963,7 +832,16 @@ public final class VideoPlane {
 
         @Override public int read(byte[] buffer, int offset, int length) throws IOException {
             int r = upstream.read(buffer, offset, length);
-            if (r > 0) bytesTransferred(r);
+            if (r > 0) {
+                bytesTotal += r;
+                bytesTransferred(r);
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (now - lastLogMs >= 5000) {
+                    long dt = Math.max(1L, now - openedAtMs);
+                    MainActivity.log("[video] ev net_rate " + (bytesTotal / dt) + " KB/s (" + (bytesTotal / (1024 * 1024)) + " MB)");
+                    lastLogMs = now;
+                }
+            }
             return r;
         }
 

@@ -185,6 +185,9 @@ static void apply_lang_prefs(void) {
 }
 
 static double pendingSeekSec = 0.0;
+static int    debSeekActive = 0;
+static double debSeekTarget = 0.0;
+static uint32_t debSeekCommitAt = 0;
 
 static void start_stream(const char *url, int isLive) {
   checkpoint = (PlaybackCheckpoint){.lastMs = SDL_GetTicks()};
@@ -218,6 +221,9 @@ static void play_item_internal(const OtvItem *item, const OtvItem *source, const
 
   clear_season_eps();
   pux_seek_reset(&seekAccel);
+  debSeekActive = 0;
+  debSeekTarget = 0.0;
+  debSeekCommitAt = 0;
   pux_next_ep_reset(&nextEp);
   nextEpRemain = 0;
   if (pIsLive && source && count > 0) {
@@ -305,6 +311,9 @@ static void start_episode_at_idx(void) {
   streamIdx = 0;
   subPos = -1;
   pux_seek_reset(&seekAccel);
+  debSeekActive = 0;
+  debSeekTarget = 0.0;
+  debSeekCommitAt = 0;
   pux_next_ep_reset(&nextEp);
   nextEpRemain = 0;
   snprintf(curTitle, sizeof curTitle, "%s", curSeriesTitle[0] ? curSeriesTitle : "Series");
@@ -391,6 +400,9 @@ void player_close(void) {
   recovery_reset(&recovery, 0, 1, 0, 0);
   clear_season_eps();
   pux_seek_reset(&seekAccel);
+  debSeekActive = 0;
+  debSeekTarget = 0.0;
+  debSeekCommitAt = 0;
   pux_next_ep_reset(&nextEp);
   pux_sleep_set(&sleepTimer, 0, 0);
   nextEpRemain = 0;
@@ -784,6 +796,9 @@ static void run_dock_action(int idx) {
     case 8:
       pendingSeekSec = 0.0;
       pux_seek_reset(&seekAccel);
+  debSeekActive = 0;
+  debSeekTarget = 0.0;
+  debSeekCommitAt = 0;
       pux_next_ep_reset(&nextEp);
       recovery_reset(&recovery, 0, curItem.nstreams, streamIdx, SDL_GetTicks());
       video_seek(0.0);
@@ -1009,14 +1024,17 @@ int player_key(int k) {
   if (k == K_LEFT || k == K_RIGHT) {
     int dir = (k == K_LEFT) ? -1 : 1;
     int stepSec = 0;
-    double target = pux_seek_compute(&seekAccel, dir, video_time(), video_duration(), SDL_GetTicks(), &stepSec);
-    video_seek(target);
+    double basePos = debSeekActive ? debSeekTarget : video_time();
+    double target = pux_seek_compute(&seekAccel, dir, basePos, video_duration(), SDL_GetTicks(), &stepSec);
+    debSeekActive = 1;
+    debSeekTarget = target;
+    debSeekCommitAt = SDL_GetTicks() + 350u;
     if (stepSec >= 60 || stepSec <= -60) {
       snprintf(seekBadgeTxt, sizeof seekBadgeTxt, "%s%dm", stepSec > 0 ? "+" : "-", (stepSec > 0 ? stepSec : -stepSec) / 60);
     } else {
       snprintf(seekBadgeTxt, sizeof seekBadgeTxt, "%s%ds", stepSec > 0 ? "+" : "", stepSec);
     }
-    seekBadgeUntil = app_now() + 1.2;
+    seekBadgeUntil = app_now() + 1.4;
     show_osd(4.0f);
     return 1;
   }
@@ -1042,6 +1060,11 @@ int player_key(int k) {
 void player_tick(float dt) {
   if (!pOpen) return;
   tween_tick(&osdAlpha, dt);
+
+  if (debSeekActive && (int32_t)(SDL_GetTicks() - debSeekCommitAt) >= 0) {
+    debSeekActive = 0;
+    video_seek(debSeekTarget);
+  }
 
   if (pendingSeekSec > 0.0 && video_state() == VID_PLAYING) {
     video_seek(pendingSeekSec);
@@ -1215,7 +1238,7 @@ void player_draw(void) {
     }
 
     /* Slim floating timeline bar */
-    double pos = video_time();
+    double pos = debSeekActive ? debSeekTarget : video_time();
     double dur = video_duration();
     double buf = video_buffered_end();
     float by = SB_H - 132.0f, bh = 8.0f;

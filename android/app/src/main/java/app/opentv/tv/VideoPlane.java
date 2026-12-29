@@ -433,7 +433,13 @@ public final class VideoPlane {
     private static void tick() {
         ExoPlayer p = player; if (p == null || hasMedia == 0) return;
         pos = p.getCurrentPosition(); long d = p.getDuration(); dur = d == C.TIME_UNSET ? 0 : d; buf = p.getBufferedPosition();
-        if (seeking == 1 && p.getPlaybackState() == Player.STATE_READY) seeking = 0;
+        if (seeking == 1 && p.getPlaybackState() == Player.STATE_READY) {
+            seeking = 0;
+            if (seekAt != 0) {
+                MainActivity.log("[video] ev seek_ready after " + (android.os.SystemClock.elapsedRealtime() - seekAt) + " ms (" + p.getTotalBufferedDuration() + " ms ahead)");
+                seekAt = 0;
+            }
+        }
         readState(); ui.postDelayed(tickRunnable, 100);
     }
     private static void readState() {
@@ -517,18 +523,33 @@ public final class VideoPlane {
     /* what the next load is (video_atv.c, before each load): a film the player opened (1), or the home screen's trailer (0) */
     private static volatile boolean film;
     public static void setFilm(int on) { film = on != 0; }
-    private static long loadAt, bufFrom; /* (the timeline: when the load was asked, when a buffering began) */
+    private static long loadAt, bufFrom, seekAt; /* (the timeline: when the load was asked, when buffering/seek began) */
     private static MediaSource buildMediaSource(MainActivity a, MediaItem item, boolean isLive, Map<String, String> hdrs) {
+        Map<String, String> reqHdrs = new LinkedHashMap<>();
+        reqHdrs.put("Connection", "keep-alive");
+        reqHdrs.put("Accept-Encoding", "identity");
+        if (hdrs != null && !hdrs.isEmpty()) reqHdrs.putAll(hdrs);
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setUserAgent("VLC/3.0.20 LibVLC/3.0.20")
             .setConnectTimeoutMs(20000)
             .setReadTimeoutMs(30000)
-            .setDefaultRequestProperties(hdrs != null ? hdrs : Collections.emptyMap());
+            .setDefaultRequestProperties(reqHdrs);
         DataSource.Factory dsFactory = new DefaultDataSource.Factory(a, http);
         DefaultExtractorsFactory ex = new DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true);
-        return new DefaultMediaSourceFactory(dsFactory, new MkvSeekHead.Factory(ex))
-            .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(6))
+        MkvSeekHead.Factory mkvEx = new MkvSeekHead.Factory(ex);
+        DefaultLoadErrorHandlingPolicy errPol = new DefaultLoadErrorHandlingPolicy(6);
+        String u = item.localConfiguration != null && item.localConfiguration.uri != null
+            ? item.localConfiguration.uri.toString().toLowerCase(Locale.ROOT) : "";
+        boolean isAdaptive = u.contains(".m3u8") || u.contains(".mpd") || u.contains("/hls") || u.contains("/dash");
+        if (!isLive && !isAdaptive) {
+            return new androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(dsFactory, mkvEx)
+                .setContinueLoadingCheckIntervalBytes(2 * 1024 * 1024)
+                .setLoadErrorHandlingPolicy(errPol)
+                .createMediaSource(item);
+        }
+        return new DefaultMediaSourceFactory(dsFactory, mkvEx)
+            .setLoadErrorHandlingPolicy(errPol)
             .createMediaSource(item);
     }
 
@@ -578,7 +599,7 @@ public final class VideoPlane {
     }
     public static void play() { wantPlay = true; run(() -> { if (player != null) { if (player.getPlaybackState() == Player.STATE_ENDED) player.seekTo(0); player.play(); } }); }
     public static void pause() { wantPlay = false; run(() -> { if (player != null) player.pause(); }); }
-    public static void seek(final long ms) { seeking = 1; pos = ms; MainActivity.log("[video] ev seek to " + ms + " ms"); run(() -> { if (player != null) player.seekTo(ms); }); }
+    public static void seek(final long ms) { seeking = 1; seekAt = android.os.SystemClock.elapsedRealtime(); pos = ms; MainActivity.log("[video] ev seek to " + ms + " ms"); run(() -> { if (player != null) player.seekTo(ms); }); }
     /* the volume, reached over easeMs (the trailer's sound fading in and out) */
     public static void volume(final int pct, final int easeMs) {
         volTarget = Math.max(0, Math.min(100, pct));

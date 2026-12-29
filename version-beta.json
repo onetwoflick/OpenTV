@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 178,
-  "versionName": "3.2.18-beta.34",
+  "versionCode": 179,
+  "versionName": "3.2.18-beta.35",
   "channel": "beta",
-  "releaseNotes": "Use CLOSEST_SYNC keyframe seeking on VOD for instant fast-forward recovery and eliminate double-load buffering on Continue Watching by passing resume position directly into ExoPlayer load().",
+  "releaseNotes": "Debounce VOD fast-forward/rewind seeks (350ms, matching Stremio Origin) so rapid taps send one Range request instead of aborting multiple sockets; pull larger 2MB continuous bursts via ProgressiveMediaSource with explicit keep-alive/identity headers; add seek-ready latency logging.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "9c5b0221c364e92abdff9d390220897ab88fb630d0c7b69058adc7e3c755e2ba"
+  "sha256": "299dc751e0389b89f5ce3b4c4a1590824d77a8d2a78f47bf101989e56bdf9ae3"
 }

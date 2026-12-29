@@ -1,11 +1,11 @@
 {
-  "versionCode": 173,
-  "versionName": "3.2.23",
+  "versionCode": 175,
+  "versionName": "3.2.24",
   "appName": "OpenTV",
   "channel": "v3-native",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-native/OpenTV-v3.apk",
-  "sha256": "8c350d9091a9c4f5e0f4afd92dc011210095e20fcace9c7d2cc195bb396996fd",
+  "sha256": "60f91423e3ac5356dc72c98c1bd1a7cf4b9784663e0fd2dad317a4b2d80df288",
   "githubUrl": "https://github.com/onetwoflick/OpenTV/tree/v3-native",
   "releaseDate": "2026-12-28",
-  "releaseNotes": "OpenTV v3.2.23 (promoted from Beta 30): Fix IPTV VOD buffering loops by switching from forced 16MB byte-range chunking to direct persistent HTTP streaming (matching Stremio Origin) with 20s/30s timeouts and tuned VOD LoadControl (25s/90s/2s/3.5s); allow D-pad Up or Down to show the seek bar in VOD and dismiss the Playback Info box cleanly to open the seek bar."
+  "releaseNotes": "OpenTV v3.2.24 (promoted from Beta 31): Remove client-side sorting on Stremio source lists so streams appear in the exact order returned by your configured Stremio addons."
 }

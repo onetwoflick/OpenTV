@@ -338,12 +338,7 @@ static void record_notice(const char *addonName, const char *msg) {
   }
 }
 
-static int cmp_stream_desc(const void *a, const void *b) {
-  const StreamCandidate *sa = (const StreamCandidate *)a;
-  const StreamCandidate *sb = (const StreamCandidate *)b;
-  if (sb->score != sa->score) return sb->score - sa->score;
-  return strcmp(sa->addonName, sb->addonName);
-}
+/* Preserve exact source order returned by Stremio addons (do not re-sort). */
 
 typedef struct {
   unsigned         gen;
@@ -550,9 +545,6 @@ static void on_addon_streams(int st, const unsigned char *body, size_t len, void
       snprintf(g_lastNotice, sizeof g_lastNotice,
                "Addon returned external links only (no direct playable URL).");
     }
-  }
-  if (ctx->count > 1) {
-    qsort(ctx->list, (size_t)ctx->count, sizeof(StreamCandidate), cmp_stream_desc);
   }
   int outCount = ctx->count < STREAMS_MAX ? ctx->count : STREAMS_MAX;
   if (ctx->cb) ctx->cb(ctx->list, outCount, ctx->pending, ctx->ud);

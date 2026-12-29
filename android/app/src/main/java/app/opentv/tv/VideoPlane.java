@@ -367,13 +367,13 @@ public final class VideoPlane {
         MainActivity.log("[video] player buffer " + bufMb + " MB (live=" + live + ", mode=" + liveBufMode + ", " + memMb + " MB RAM, " + freeMb + " MB free, heap " + heapMb + " MB)");
         builtLive = live;
         builtLiveBuf = liveBufMode;
-        int minBufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 4000 : 2500) : 45000;
-        int maxBufMs = live ? (liveBufMode == 0 ? 8000 : liveBufMode == 2 ? 25000 : 15000) : 120000;
-        int playBufMs = live ? (liveBufMode == 0 ? 750 : liveBufMode == 2 ? 1500 : 1000) : 8000;
-        int rebufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 3500 : 2000) : 8000;
+        int minBufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 4000 : 2500) : 60000;
+        int maxBufMs = live ? (liveBufMode == 0 ? 8000 : liveBufMode == 2 ? 25000 : 15000) : 150000;
+        int playBufMs = live ? (liveBufMode == 0 ? 750 : liveBufMode == 2 ? 1500 : 1000) : 4000;
+        int rebufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 3500 : 2000) : 4000;
         DefaultLoadControl lc = new DefaultLoadControl.Builder()
             .setBufferDurationsMs(minBufMs, maxBufMs, playBufMs, rebufMs)
-            .setBackBuffer(live ? 0 : 4000, false)
+            .setBackBuffer(live ? 0 : 15000, false)
             .setTargetBufferBytes(bufBytes)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build();
@@ -433,13 +433,7 @@ public final class VideoPlane {
     private static void tick() {
         ExoPlayer p = player; if (p == null || hasMedia == 0) return;
         pos = p.getCurrentPosition(); long d = p.getDuration(); dur = d == C.TIME_UNSET ? 0 : d; buf = p.getBufferedPosition();
-        if (seeking == 1 && p.getPlaybackState() == Player.STATE_READY) {
-            seeking = 0;
-            if (seekAt != 0) {
-                MainActivity.log("[video] ev seek_ready after " + (android.os.SystemClock.elapsedRealtime() - seekAt) + " ms (" + p.getTotalBufferedDuration() + " ms ahead)");
-                seekAt = 0;
-            }
-        }
+        if (seeking == 1 && p.getPlaybackState() == Player.STATE_READY) seeking = 0;
         readState(); ui.postDelayed(tickRunnable, 100);
     }
     private static void readState() {
@@ -523,7 +517,7 @@ public final class VideoPlane {
     /* what the next load is (video_atv.c, before each load): a film the player opened (1), or the home screen's trailer (0) */
     private static volatile boolean film;
     public static void setFilm(int on) { film = on != 0; }
-    private static long loadAt, bufFrom, seekAt; /* (the timeline: when the load was asked, when buffering/seek began) */
+    private static long loadAt, bufFrom; /* (the timeline: when the load was asked, when buffering began) */
     private static MediaSource buildMediaSource(MainActivity a, MediaItem item, boolean isLive, Map<String, String> hdrs) {
         Map<String, String> reqHdrs = new LinkedHashMap<>();
         reqHdrs.put("Connection", "keep-alive");
@@ -602,7 +596,7 @@ public final class VideoPlane {
     }
     public static void play() { wantPlay = true; run(() -> { if (player != null) { if (player.getPlaybackState() == Player.STATE_ENDED) player.seekTo(0); player.play(); } }); }
     public static void pause() { wantPlay = false; run(() -> { if (player != null) player.pause(); }); }
-    public static void seek(final long ms) { seeking = 1; seekAt = android.os.SystemClock.elapsedRealtime(); pos = ms; MainActivity.log("[video] ev seek to " + ms + " ms"); run(() -> { if (player != null) player.seekTo(ms); }); }
+    public static void seek(final long ms) { seeking = 1; pos = ms; run(() -> { if (player != null) player.seekTo(ms); }); }
     /* the volume, reached over easeMs (the trailer's sound fading in and out) */
     public static void volume(final int pct, final int easeMs) {
         volTarget = Math.max(0, Math.min(100, pct));
@@ -782,13 +776,11 @@ public final class VideoPlane {
 
     /* Reads progressive VOD streams in 4 MB HTTP Range chunks so IPTV proxies/CDNs never throttle or stall
        a single long-lived open socket after 30-45 minutes. Transparently falls back to single stream if Range unsupported. */
-    /* Lightweight 302-redirect caching wrapper WITHOUT forced 16MB byte-range chunking.
-       Single-threaded (safe with Android OkHttp AsyncTimeout) + live KB/s net_rate telemetry. */
+    /* Lightweight 302-redirect caching wrapper WITHOUT forced 16MB byte-range chunking. */
     private static final class RedirectCacheDataSource extends BaseDataSource {
         private final HttpDataSource upstream;
         private boolean started;
         private Uri origUri;
-        private long openedAtMs, bytesTotal, lastLogMs;
 
         RedirectCacheDataSource(HttpDataSource upstream) {
             super(true);
@@ -798,9 +790,6 @@ public final class VideoPlane {
         @Override public long open(DataSpec dataSpec) throws IOException {
             origUri = dataSpec.uri;
             started = false;
-            openedAtMs = android.os.SystemClock.elapsedRealtime();
-            lastLogMs = openedAtMs;
-            bytesTotal = 0;
             transferInitializing(dataSpec);
             Uri cached = ChunkedVodDataSource.cachedRedirect(origUri);
             DataSpec target = (cached != null) ? dataSpec.buildUpon().setUri(cached).build() : dataSpec;
@@ -832,16 +821,7 @@ public final class VideoPlane {
 
         @Override public int read(byte[] buffer, int offset, int length) throws IOException {
             int r = upstream.read(buffer, offset, length);
-            if (r > 0) {
-                bytesTotal += r;
-                bytesTransferred(r);
-                long now = android.os.SystemClock.elapsedRealtime();
-                if (now - lastLogMs >= 5000) {
-                    long dt = Math.max(1L, now - openedAtMs);
-                    MainActivity.log("[video] ev net_rate " + (bytesTotal / dt) + " KB/s (" + (bytesTotal / (1024 * 1024)) + " MB)");
-                    lastLogMs = now;
-                }
-            }
+            if (r > 0) bytesTransferred(r);
             return r;
         }
 

@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.18-beta.38",
-  "versionCode": 182,
-  "releaseNotes": "Hotfix: remove multi-threaded PrefetchDataSource that triggered OkHttp AsyncTimeout Unbalanced enter/exit playback errors in Beta 37; keep Beta 36's fast RedirectCacheDataSource, 48MB RAM cap, and live KB/s net_rate telemetry.",
+  "version": "3.2.18-beta.39",
+  "versionCode": 183,
+  "releaseNotes": "Gentler VLC-like VOD buffering (4s start / 4s rebuffer instead of 8s pauses) with deeper warm-socket buffer window (60s min / 150s max / 15s back buffer, still capped at 48MB on 2GB TVs) so small skips stay instant without re-triggering server pacing.",
   "title": "OpenTV Beta"
 }

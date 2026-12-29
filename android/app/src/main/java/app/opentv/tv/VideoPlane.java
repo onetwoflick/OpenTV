@@ -367,10 +367,10 @@ public final class VideoPlane {
         MainActivity.log("[video] player buffer " + bufMb + " MB (live=" + live + ", mode=" + liveBufMode + ", " + memMb + " MB RAM, " + freeMb + " MB free, heap " + heapMb + " MB)");
         builtLive = live;
         builtLiveBuf = liveBufMode;
-        int minBufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 4000 : 2500) : 50000;
-        int maxBufMs = live ? (liveBufMode == 0 ? 8000 : liveBufMode == 2 ? 25000 : 15000) : 150000;
-        int playBufMs = live ? (liveBufMode == 0 ? 750 : liveBufMode == 2 ? 1500 : 1000) : 2500;
-        int rebufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 3500 : 2000) : 5000;
+        int minBufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 4000 : 2500) : 25000;
+        int maxBufMs = live ? (liveBufMode == 0 ? 8000 : liveBufMode == 2 ? 25000 : 15000) : 90000;
+        int playBufMs = live ? (liveBufMode == 0 ? 750 : liveBufMode == 2 ? 1500 : 1000) : 2000;
+        int rebufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 3500 : 2000) : 3500;
         DefaultLoadControl lc = new DefaultLoadControl.Builder()
             .setBufferDurationsMs(minBufMs, maxBufMs, playBufMs, rebufMs)
             .setBackBuffer(live ? 0 : 4000, false)
@@ -378,10 +378,8 @@ public final class VideoPlane {
             .setPrioritizeTimeOverSizeThresholds(false)
             .build();
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
-            .setUserAgent("VLC/3.0.20 LibVLC/3.0.20").setConnectTimeoutMs(15000).setReadTimeoutMs(15000);
-        DataSource.Factory dsFactory = live
-            ? new DefaultDataSource.Factory(a, http)
-            : new DefaultDataSource.Factory(a, () -> new ChunkedVodDataSource(http.createDataSource()));
+            .setUserAgent("VLC/3.0.20 LibVLC/3.0.20").setConnectTimeoutMs(20000).setReadTimeoutMs(30000);
+        DataSource.Factory dsFactory = new DefaultDataSource.Factory(a, http);
         DefaultExtractorsFactory ex = new DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true);
         DefaultMediaSourceFactory msf = new DefaultMediaSourceFactory(dsFactory, new MkvSeekHead.Factory(ex))
             .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(6)); /* (Matroska: an index listed in a second SeekHead found too) */
@@ -523,12 +521,10 @@ public final class VideoPlane {
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setUserAgent("VLC/3.0.20 LibVLC/3.0.20")
-            .setConnectTimeoutMs(15000)
-            .setReadTimeoutMs(15000)
+            .setConnectTimeoutMs(20000)
+            .setReadTimeoutMs(30000)
             .setDefaultRequestProperties(hdrs != null ? hdrs : Collections.emptyMap());
-        DataSource.Factory dsFactory = isLive
-            ? new DefaultDataSource.Factory(a, http)
-            : new DefaultDataSource.Factory(a, () -> new ChunkedVodDataSource(http.createDataSource()));
+        DataSource.Factory dsFactory = new DefaultDataSource.Factory(a, http);
         DefaultExtractorsFactory ex = new DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true);
         return new DefaultMediaSourceFactory(dsFactory, new MkvSeekHead.Factory(ex))
             .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(6))

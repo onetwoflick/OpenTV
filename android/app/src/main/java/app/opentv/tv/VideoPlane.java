@@ -367,10 +367,10 @@ public final class VideoPlane {
         MainActivity.log("[video] player buffer " + bufMb + " MB (live=" + live + ", mode=" + liveBufMode + ", " + memMb + " MB RAM, " + freeMb + " MB free, heap " + heapMb + " MB)");
         builtLive = live;
         builtLiveBuf = liveBufMode;
-        int minBufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 4000 : 2500) : 25000;
-        int maxBufMs = live ? (liveBufMode == 0 ? 8000 : liveBufMode == 2 ? 25000 : 15000) : 90000;
-        int playBufMs = live ? (liveBufMode == 0 ? 750 : liveBufMode == 2 ? 1500 : 1000) : 2000;
-        int rebufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 3500 : 2000) : 3500;
+        int minBufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 4000 : 2500) : 45000;
+        int maxBufMs = live ? (liveBufMode == 0 ? 8000 : liveBufMode == 2 ? 25000 : 15000) : 120000;
+        int playBufMs = live ? (liveBufMode == 0 ? 750 : liveBufMode == 2 ? 1500 : 1000) : 5000;
+        int rebufMs = live ? (liveBufMode == 0 ? 1500 : liveBufMode == 2 ? 3500 : 2000) : 8000;
         DefaultLoadControl lc = new DefaultLoadControl.Builder()
             .setBufferDurationsMs(minBufMs, maxBufMs, playBufMs, rebufMs)
             .setBackBuffer(live ? 0 : 4000, false)

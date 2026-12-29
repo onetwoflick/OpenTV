@@ -1,3 +1,6 @@
+3.2.18-beta.32  ·  176
+Fix VOD 3-second rebuffer loop after start/seek by raising VOD playback buffer cushion to 5s start / 8s rebuffer / 45s min / 120s max so TCP slow-start ramps up smoothly before draining.
+
 3.2.18-beta.31  ·  174
 Remove client-side sorting on Stremio source lists so streams appear in the exact order returned by your configured Stremio addons.
 

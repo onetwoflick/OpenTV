@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 174,
-  "versionName": "3.2.18-beta.31",
+  "versionCode": 176,
+  "versionName": "3.2.18-beta.32",
   "channel": "beta",
-  "releaseNotes": "Remove client-side sorting on Stremio source lists so streams appear in the exact order returned by your configured Stremio addons.",
+  "releaseNotes": "Fix VOD 3-second rebuffer loop after start/seek by raising VOD playback buffer cushion to 5s start / 8s rebuffer / 45s min / 120s max so TCP slow-start ramps up smoothly before draining.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "c079d0220e4806d465ee0a7cf299a42492b04f5ed4834beb5c827618fc836f15"
+  "sha256": "17792f8554553d0585d25b2c5359c5a48b592494da77885bf499b0ebebc41304"
 }

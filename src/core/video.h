@@ -8,6 +8,7 @@ typedef enum { VID_IDLE = 0, VID_LOADING, VID_PLAYING, VID_PAUSED, VID_BUFFERING
 typedef struct { char lang[16], name[64], codec[16]; int idx, forced, channels; } VidTrack;   /* codec: as the platform names it ("dts", "ac3", "eac3"...), "" unknown */
 int    video_init(const char *appId);
 void   video_load(const char *url);          /* starts loading and playing */
+void   video_load_at(const char *url, double startSec); /* starts VOD directly at resume position (no double-load seek) */
 void   video_set_proxy_headers(const char *headersBlock); /* newline-separated "Key: Value" headers for next load; NULL/"" clears */
 void   video_set_ext_subs(const char *subsTsv);           /* newline-separated "id\turl\tlang\tlabel" external subtitles for next load; NULL/"" clears */
 void   video_set_preferred_audio(const char *iso2);       /* ISO 639-1 preferred audio language (e.g. "ml"), NULL/"" clears */

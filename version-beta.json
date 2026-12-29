@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 177,
-  "versionName": "3.2.18-beta.33",
+  "versionCode": 178,
+  "versionName": "3.2.18-beta.34",
   "channel": "beta",
-  "releaseNotes": "Match VOD start buffer (playBufMs) to rebuffer cushion (8s) so initial playback and fast-forward seeks fill once and play lag-free without a mid-stream stall.",
+  "releaseNotes": "Use CLOSEST_SYNC keyframe seeking on VOD for instant fast-forward recovery and eliminate double-load buffering on Continue Watching by passing resume position directly into ExoPlayer load().",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "d3843c75a87509c81d47ade45810aa1c682733323e2896612ceb3fbd53fce216"
+  "sha256": "9c5b0221c364e92abdff9d390220897ab88fb630d0c7b69058adc7e3c755e2ba"
 }

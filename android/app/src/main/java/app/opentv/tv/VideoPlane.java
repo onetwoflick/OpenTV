@@ -385,6 +385,7 @@ public final class VideoPlane {
             .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(6)); /* (Matroska: an index listed in a second SeekHead found too) */
         player = new ExoPlayer.Builder(a, rf).setTrackSelector(selector).setLoadControl(lc).setMediaSourceFactory(msf)
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS).build();
+        player.setSeekParameters(live ? androidx.media3.exoplayer.SeekParameters.DEFAULT : androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC);
         if (rate != 1f) { applied = rate; player.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(rate)); } /* (the speed kept over a new player: one let go on a small box in the background, or rebuilt for DTS) */
         /* what the logs need to tell a stutter's cause: the decoder (a box's own, or software), frames dropped (the decoder or
            the box too slow), and each wait for data once the picture runs (the source too slow) */
@@ -577,7 +578,7 @@ public final class VideoPlane {
     }
     public static void play() { wantPlay = true; run(() -> { if (player != null) { if (player.getPlaybackState() == Player.STATE_ENDED) player.seekTo(0); player.play(); } }); }
     public static void pause() { wantPlay = false; run(() -> { if (player != null) player.pause(); }); }
-    public static void seek(final long ms) { seeking = 1; pos = ms; run(() -> { if (player != null) player.seekTo(ms); }); }
+    public static void seek(final long ms) { seeking = 1; pos = ms; MainActivity.log("[video] ev seek to " + ms + " ms"); run(() -> { if (player != null) player.seekTo(ms); }); }
     /* the volume, reached over easeMs (the trailer's sound fading in and out) */
     public static void volume(final int pct, final int easeMs) {
         volTarget = Math.max(0, Math.min(100, pct));

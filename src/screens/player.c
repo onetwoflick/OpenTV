@@ -184,6 +184,8 @@ static void apply_lang_prefs(void) {
   }
 }
 
+static double pendingSeekSec = 0.0;
+
 static void start_stream(const char *url, int isLive) {
   checkpoint = (PlaybackCheckpoint){.lastMs = SDL_GetTicks()};
   seekBadgeUntil = 0;
@@ -197,7 +199,13 @@ static void start_stream(const char *url, int isLive) {
   video_set_window(0, 0, SB_W, SB_H);
   video_set_live(isLive);
   apply_lang_prefs();
-  video_load(curUrl);
+  if (!isLive && pendingSeekSec > 0.0) {
+    double startAt = pendingSeekSec;
+    pendingSeekSec = 0.0;
+    video_load_at(curUrl, startAt);
+  } else {
+    video_load(curUrl);
+  }
 }
 
 static void play_item_internal(const OtvItem *item, const OtvItem *source, const int *indices, int count, int idx) {
@@ -263,7 +271,6 @@ void player_play_indexed(const OtvItem *item, const OtvItem *source, const int *
   play_item_internal(item, source, indices, count, pos);
 }
 
-static double pendingSeekSec = 0.0;
 static int returnToDetail = 0;
 static OtvItem cwDetailItem;
 

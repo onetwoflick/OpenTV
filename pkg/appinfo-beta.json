@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.18-beta.35",
-  "versionCode": 179,
-  "releaseNotes": "Debounce VOD fast-forward/rewind seeks (350ms, matching Stremio Origin) so rapid taps send one Range request instead of aborting multiple sockets; pull larger 2MB continuous bursts via ProgressiveMediaSource with explicit keep-alive/identity headers; add seek-ready latency logging.",
+  "version": "3.2.18-beta.36",
+  "versionCode": 180,
+  "releaseNotes": "Cap VOD buffer safely at 48MB on 2GB TV boxes to eliminate 93MB GC pauses on 4K streams; add lightweight 302-redirect caching (no 16MB chunking) so out-of-buffer seeks go straight to the edge server; skip MkvSeekHead wrapper on MP4/MOV/M4V files; avoid redundant layout updates during playback.",
   "title": "OpenTV Beta"
 }

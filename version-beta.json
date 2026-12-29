@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 176,
-  "versionName": "3.2.18-beta.32",
+  "versionCode": 177,
+  "versionName": "3.2.18-beta.33",
   "channel": "beta",
-  "releaseNotes": "Fix VOD 3-second rebuffer loop after start/seek by raising VOD playback buffer cushion to 5s start / 8s rebuffer / 45s min / 120s max so TCP slow-start ramps up smoothly before draining.",
+  "releaseNotes": "Match VOD start buffer (playBufMs) to rebuffer cushion (8s) so initial playback and fast-forward seeks fill once and play lag-free without a mid-stream stall.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "17792f8554553d0585d25b2c5359c5a48b592494da77885bf499b0ebebc41304"
+  "sha256": "d3843c75a87509c81d47ade45810aa1c682733323e2896612ceb3fbd53fce216"
 }

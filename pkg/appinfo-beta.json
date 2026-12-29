@@ -1,7 +1,7 @@
 {
   "id": "app.opentv.tv.beta",
-  "version": "3.2.18-beta.36",
-  "versionCode": 180,
-  "releaseNotes": "Cap VOD buffer safely at 48MB on 2GB TV boxes to eliminate 93MB GC pauses on 4K streams; add lightweight 302-redirect caching (no 16MB chunking) so out-of-buffer seeks go straight to the edge server; skip MkvSeekHead wrapper on MP4/MOV/M4V files; avoid redundant layout updates during playback.",
+  "version": "3.2.18-beta.37",
+  "versionCode": 181,
+  "releaseNotes": "Add dedicated 4MB background HTTP read-ahead ring buffer (64KB bursts) on VOD so the TCP socket drains continuously like VLC instead of idling between ExoPlayer reads; add live KB/s net_rate telemetry.",
   "title": "OpenTV Beta"
 }

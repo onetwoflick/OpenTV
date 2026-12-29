@@ -1,11 +1,11 @@
 {
   "applicationId": "app.opentv.tv.beta",
   "appName": "OpenTV Beta",
-  "versionCode": 180,
-  "versionName": "3.2.18-beta.36",
+  "versionCode": 181,
+  "versionName": "3.2.18-beta.37",
   "channel": "beta",
-  "releaseNotes": "Cap VOD buffer safely at 48MB on 2GB TV boxes to eliminate 93MB GC pauses on 4K streams; add lightweight 302-redirect caching (no 16MB chunking) so out-of-buffer seeks go straight to the edge server; skip MkvSeekHead wrapper on MP4/MOV/M4V files; avoid redundant layout updates during playback.",
+  "releaseNotes": "Add dedicated 4MB background HTTP read-ahead ring buffer (64KB bursts) on VOD so the TCP socket drains continuously like VLC instead of idling between ExoPlayer reads; add live KB/s net_rate telemetry.",
   "file": "OpenTV-beta.apk",
   "apkUrl": "https://raw.githubusercontent.com/onetwoflick/OpenTV/v3-development/OpenTV-beta.apk",
-  "sha256": "cf007b82b98bd91c204ddcbf2fdae9762324f0940569d91c67515c0a54735dd2"
+  "sha256": "9457d4058ae4f9054de7589373c15772d2da7b018ed0cfd2634b4ac0aa9461ff"
 }

@@ -79,4 +79,8 @@ void stremio_build_url(const char *baseUrl, const char *query, const char *path,
 int  stremio_addon_matches(const StremioAddon *a, const char *type, const char *id);
 int  stremio_addon_matches_subtitles(const StremioAddon *a, const char *type, const char *id);
 
+/* /meta/ LRU cache honoring cacheMaxAge & invalidated on addon manifest changes */
+const char *stremio_meta_cache_get(const char *key);
+void        stremio_meta_cache_put(const char *key, const char *json, int cacheMaxAgeSec);
+
 #endif

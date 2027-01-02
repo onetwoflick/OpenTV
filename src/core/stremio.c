@@ -114,10 +114,7 @@ static int meta_cache_clamp_ttl(int maxAge) {
   return maxAge;
 }
 
-#if defined(__GNUC__)
-__attribute__((unused))
-#endif
-static const char *meta_cache_get(const char *key) {
+const char *stremio_meta_cache_get(const char *key) {
   if (!key || !*key) return NULL;
   time_t now = time(NULL);
   for (int i = 0; i < META_CACHE_MAX; i++) {
@@ -137,10 +134,7 @@ static const char *meta_cache_get(const char *key) {
   return NULL;
 }
 
-#if defined(__GNUC__)
-__attribute__((unused))
-#endif
-static void meta_cache_put(const char *key, const char *json, int cacheMaxAgeSec) {
+void stremio_meta_cache_put(const char *key, const char *json, int cacheMaxAgeSec) {
   if (!key || !*key || !json || !*json) return;
   size_t len = strlen(json);
   int ttl = meta_cache_clamp_ttl(cacheMaxAgeSec);

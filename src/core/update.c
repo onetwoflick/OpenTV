@@ -119,7 +119,7 @@ void update_check(int manual) {
   const char *base = !strcmp(update_channel(), "stable") ? URL_STABLE : URL_BETA;
   char url[640];
   snprintf(url, sizeof url, "%s?t=%lld", base, (long long)time(NULL));
-  net_get_timeout(url, 12000, on_check_reply, (void *)(size_t)manual);
+  net_get_hdr(url, "Cache-Control: no-cache", on_check_reply, (void *)(size_t)manual);
 }
 
 static void on_install_event(const char *payload, void *ud) {

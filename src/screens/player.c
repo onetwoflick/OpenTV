@@ -9,6 +9,7 @@
 #include "core/player_ux.h"
 #include "core/live_history.h"
 #include "core/ep_watched.h"
+#include "core/streams.h"
 #include <SDL2/SDL.h>
 #include "core/keys.h"
 #include "core/store.h"
@@ -57,10 +58,38 @@ static int seasonEpIdx = 0;
 static char curSeriesTitle[256];
 static char curSeriesPoster[512];
 static long curSeriesId = 0;
+static char curStremioId[128];
+static char curBingeGroup[128];
+static char curEpWatchKey[256];
+static int  stremioCtxArmed = 0;
+static unsigned nextEpStreamGen = 0;
+static int  nextEpFetching = 0;
+static int  nextEpLaunched = 0;
 
 void player_set_series_id(long seriesId) { curSeriesId = seriesId; }
 
-static void clear_season_eps(void) { free(seasonEps); seasonEps = NULL; seasonEpCount = 0; seasonEpIdx = 0; curSeriesTitle[0] = 0; curSeriesPoster[0] = 0; }
+void player_set_stremio_context(const char *stremioId, const char *bingeGroup) {
+  if (nextEpFetching) {
+    streams_cancel();
+    nextEpFetching = 0;
+  }
+  nextEpLaunched = 0;
+  snprintf(curStremioId, sizeof curStremioId, "%s", stremioId ? stremioId : "");
+  snprintf(curBingeGroup, sizeof curBingeGroup, "%s", bingeGroup ? bingeGroup : "");
+  stremioCtxArmed = (curStremioId[0] != 0);
+}
+
+static void clear_season_eps(void) {
+  if (nextEpFetching) {
+    streams_cancel();
+    nextEpFetching = 0;
+  }
+  nextEpLaunched = 0;
+  free(seasonEps); seasonEps = NULL; seasonEpCount = 0; seasonEpIdx = 0;
+  curSeriesTitle[0] = 0; curSeriesPoster[0] = 0;
+  curStremioId[0] = 0; curBingeGroup[0] = 0; curEpWatchKey[0] = 0;
+  stremioCtxArmed = 0;
+}
 static int dockIdx = 1; /* 1 = Play/Pause default */
 static int liveHudFocus = 0; /* 0 = channel zap, 1 = HUD button row */
 static int liveBtnIdx = 0;   /* 0 = Fav, 1 = Aspect, 2 = Stream (if multi) */
@@ -294,17 +323,75 @@ void player_play_from_cw(const OtvItem *item, double startSec) {
   player_play_item(item, NULL, 0, 0);
 }
 
-static void start_episode_at_idx(void) {
-  if (!seasonEps || seasonEpIdx < 0 || seasonEpIdx >= seasonEpCount) return;
-  const OtvEpisode *ep = &seasonEps[seasonEpIdx];
-  if (!ep->streamUrl[0]) { toast("Missing episode URL", 2500, "ERROR"); return; }
+static void sanitize_next_ep_field(const char *src, char *dst, size_t cap, int stripTabs) {
+  if (!dst || cap == 0) return;
+  size_t j = 0;
+  if (src) {
+    for (size_t i = 0; src[i] && j + 1 < cap; i++) {
+      char c = src[i];
+      if (c == '\r' || c == '\n') {
+        if (stripTabs) c = ' ';
+        else continue;
+      } else if (stripTabs && c == '\t') {
+        c = ' ';
+      }
+      dst[j++] = c;
+    }
+  }
+  dst[j] = 0;
+}
+
+static void apply_next_ep_launch_params(const StreamCandidate *sc) {
+  static char hdrBuf[OTV_PROXY_HEADER_MAX * 336];
+  hdrBuf[0] = 0;
+  if (sc && sc->nProxyHeaders > 0) {
+    size_t pos = 0;
+    int lim = sc->nProxyHeaders < OTV_PROXY_HEADER_MAX ? sc->nProxyHeaders : OTV_PROXY_HEADER_MAX;
+    for (int i = 0; i < lim; i++) {
+      char k[64], v[256];
+      sanitize_next_ep_field(sc->proxyHeaders[i].key, k, sizeof k, 0);
+      sanitize_next_ep_field(sc->proxyHeaders[i].val, v, sizeof v, 0);
+      if (!k[0] || !v[0]) continue;
+      int n = snprintf(hdrBuf + pos, sizeof hdrBuf - pos, "%s: %s\n", k, v);
+      if (n <= 0 || (size_t)n >= sizeof hdrBuf - pos) break;
+      pos += (size_t)n;
+    }
+  }
+  video_set_proxy_headers(hdrBuf);
+
+  static char subsBuf[OTV_SUB_MAX * (OTV_URL_MAX + 160)];
+  subsBuf[0] = 0;
+  if (sc && sc->nsubs > 0) {
+    size_t pos = 0;
+    int lim = sc->nsubs < OTV_SUB_MAX ? sc->nsubs : OTV_SUB_MAX;
+    for (int i = 0; i < lim; i++) {
+      char id[64], url[OTV_URL_MAX], lang[16], label[64];
+      sanitize_next_ep_field(sc->subs[i].id, id, sizeof id, 1);
+      sanitize_next_ep_field(sc->subs[i].url, url, sizeof url, 1);
+      sanitize_next_ep_field(sc->subs[i].lang, lang, sizeof lang, 1);
+      sanitize_next_ep_field(sc->subs[i].label, label, sizeof label, 1);
+      if (!url[0]) continue;
+      int n = snprintf(subsBuf + pos, sizeof subsBuf - pos, "%s\t%s\t%s\t%s\n", id, url, lang, label);
+      if (n <= 0 || (size_t)n >= sizeof subsBuf - pos) break;
+      pos += (size_t)n;
+    }
+  }
+  video_set_ext_subs(subsBuf);
+}
+
+static void launch_episode_stream(const OtvEpisode *ep, const char *url, const char *watchKey) {
   memset(&curItem, 0, sizeof curItem);
   curItem.isSeries = 1;
+  curItem.isVod = 1;
   curItem.seriesId = curSeriesId;
   snprintf(curItem.title, sizeof curItem.title, "%s - S%02dE%02d",
            curSeriesTitle[0] ? curSeriesTitle : "Series", ep->season, ep->epNum);
   if (curSeriesPoster[0]) snprintf(curItem.logo, sizeof curItem.logo, "%s", curSeriesPoster);
-  snprintf(curItem.streamUrl, sizeof curItem.streamUrl, "%s", ep->streamUrl);
+  snprintf(curItem.streamUrl, sizeof curItem.streamUrl, "%s", url);
+  snprintf(curItem.streams[0].url, sizeof curItem.streams[0].url, "%s", url);
+  curItem.nstreams = 1;
+  curItem.activeStreamIdx = 0;
+  snprintf(curEpWatchKey, sizeof curEpWatchKey, "%s", watchKey ? watchKey : "");
   pendingSeekSec = 0.0;
   pIsLive = 0;
   lineup_clear(&liveLineup);
@@ -327,9 +414,84 @@ static void start_episode_at_idx(void) {
   numBuf[0] = 0;
   video_set_rate(1.0f);
   recovery_reset(&recovery, 0, 1, 0, SDL_GetTicks());
-  start_stream(ep->streamUrl, 0);
+  start_stream(url, 0);
   show_osd(4.0f);
   sound_quiet(1);
+}
+
+static void on_next_ep_streams(const StreamCandidate *list, int count, int pending, void *ud) {
+  if ((unsigned)(uintptr_t)ud != nextEpStreamGen || !nextEpFetching || nextEpLaunched) return;
+  if (!seasonEps || seasonEpIdx < 0 || seasonEpIdx >= seasonEpCount) {
+    nextEpFetching = 0;
+    return;
+  }
+
+  int pick = -1;
+  int matchedBinge = 0;
+  if (list && count > 0) {
+    if (curBingeGroup[0]) {
+      for (int i = 0; i < count; i++) {
+        if (list[i].url[0] && list[i].bingeGroup[0] &&
+            strcmp(list[i].bingeGroup, curBingeGroup) == 0) {
+          pick = i;
+          matchedBinge = 1;
+          break;
+        }
+      }
+    }
+    if (pick < 0 && pending <= 0) {
+      for (int i = 0; i < count; i++) {
+        if (list[i].url[0]) { pick = i; break; }
+      }
+    }
+  }
+
+  if (pick >= 0) {
+    const StreamCandidate *sc = &list[pick];
+    const OtvEpisode *ep = &seasonEps[seasonEpIdx];
+    nextEpLaunched = 1;
+    nextEpFetching = 0;
+    if (pending > 0) streams_cancel();
+    if (sc->bingeGroup[0]) snprintf(curBingeGroup, sizeof curBingeGroup, "%s", sc->bingeGroup);
+    apply_next_ep_launch_params(sc);
+    launch_episode_stream(ep, sc->url, ep->streamUrl);
+    char msg[96];
+    snprintf(msg, sizeof msg, matchedBinge ? "Playing S%02dE%02d (matched)" : "Playing S%02dE%02d...",
+             ep->season, ep->epNum);
+    toast(msg, 2200, "SERIES");
+    return;
+  }
+
+  if (pending <= 0) {
+    nextEpFetching = 0;
+    toast("No stream found \xe2\x80\x94 pick manually", 2600, "SERIES");
+    player_close();
+  }
+}
+
+static void start_episode_at_idx(void) {
+  if (!seasonEps || seasonEpIdx < 0 || seasonEpIdx >= seasonEpCount) return;
+  const OtvEpisode *ep = &seasonEps[seasonEpIdx];
+  if (!ep->streamUrl[0]) { toast("Missing episode URL", 2500, "ERROR"); return; }
+
+  pux_next_ep_reset(&nextEp);
+  nextEpRemain = 0;
+  int isDirectUrl = (strncmp(ep->streamUrl, "http://", 7) == 0 ||
+                     strncmp(ep->streamUrl, "https://", 8) == 0);
+  if (curStremioId[0] && !isDirectUrl) {
+    if (nextEpFetching) streams_cancel();
+    nextEpFetching = 1;
+    nextEpLaunched = 0;
+    pOpen = 1;
+    snprintf(curTitle, sizeof curTitle, "%s", curSeriesTitle[0] ? curSeriesTitle : "Series");
+    snprintf(curSub, sizeof curSub, "S%02d E%02d - %s", ep->season, ep->epNum, ep->title);
+    streams_fetch("series", curStremioId, ep->season, ep->epNum,
+                  on_next_ep_streams, (void *)(uintptr_t)++nextEpStreamGen);
+    toast("Finding next episode...", 2200, "SERIES");
+    return;
+  }
+
+  launch_episode_stream(ep, ep->streamUrl, isDirectUrl ? ep->streamUrl : "");
 }
 
 void player_play_episode_list(const char *seriesTitle, const OtvEpisode *eps, int count, int idx, const char *posterUrl) {
@@ -337,7 +499,17 @@ void player_play_episode_list(const char *seriesTitle, const OtvEpisode *eps, in
     toast("Missing episode URL", 2500, "ERROR");
     return;
   }
+  char savedSid[128] = "", savedBg[128] = "";
+  int hadArmed = stremioCtxArmed;
+  if (hadArmed) {
+    snprintf(savedSid, sizeof savedSid, "%s", curStremioId);
+    snprintf(savedBg, sizeof savedBg, "%s", curBingeGroup);
+  }
   clear_season_eps();
+  if (hadArmed) {
+    snprintf(curStremioId, sizeof curStremioId, "%s", savedSid);
+    snprintf(curBingeGroup, sizeof curBingeGroup, "%s", savedBg);
+  }
   OtvEpisode *copy = malloc((size_t)count * sizeof(OtvEpisode));
   if (!copy) {
     toast("Out of memory", 2500, "ERROR");
@@ -362,7 +534,8 @@ static void save_progress(int force) {
   if (!checkpoint_due(&checkpoint, SDL_GetTicks(), video_state(), pos, dur,
                       pIsLive, video_settling(), force)) return;
   cw_save(&curItem, curUrl, pos, dur);
-  if (curItem.isSeries && dur > 60.0 && pos > dur * 0.94) ep_mark_watched(curUrl, 1);
+  if (curItem.isSeries && dur > 60.0 && pos > dur * 0.94)
+    ep_mark_watched(curEpWatchKey[0] ? curEpWatchKey : curUrl, 1);
   store_checkpoint();
 }
 
@@ -1039,7 +1212,7 @@ int player_key(int k) {
     return 1;
   }
   if (k == K_OK) {
-    if (nextEp.active && seasonEps && seasonEpIdx + 1 < seasonEpCount) {
+    if (!nextEpFetching && nextEp.active && seasonEps && seasonEpIdx + 1 < seasonEpCount) {
       seasonEpIdx++;
       start_episode_at_idx();
       sound_play(SND_PLAY);
@@ -1081,7 +1254,7 @@ void player_tick(float dt) {
   }
 
   /* Next episode countdown for series */
-  if (!pIsLive && seasonEps && seasonEpIdx + 1 < seasonEpCount) {
+  if (!pIsLive && !nextEpFetching && seasonEps && seasonEpIdx + 1 < seasonEpCount) {
     VidState nst = video_state();
     if (pux_next_ep_tick(&nextEp, 1, 0, nst == VID_PAUSED, nst == VID_ENDED,
                          video_time(), video_duration(), SDL_GetTicks(), &nextEpRemain)) {
@@ -1160,7 +1333,11 @@ void player_draw(void) {
   }
 
   /* Center loading / buffering / error indicator */
-  if (st == VID_LOADING || st == VID_BUFFERING) {
+  if (nextEpFetching) {
+    glass_draw(SB_W * 0.5f - 210.0f, SB_H * 0.5f - 42.0f, 420.0f, 84.0f, 22.0f, 0.88f, 0, 0, NULL);
+    text_draw("Finding next episode...", SB_W * 0.5f, SB_H * 0.5f - 16.0f,
+              25, 600, OTV_CYAN, 0, 0, ALIGN_CENTER);
+  } else if (st == VID_LOADING || st == VID_BUFFERING) {
     glass_draw(SB_W * 0.5f - 170.0f, SB_H * 0.5f - 42.0f, 340.0f, 84.0f, 22.0f, 0.86f, 0, 0, NULL);
     text_draw(st == VID_LOADING ? "Connecting..." : "Buffering...", SB_W * 0.5f, SB_H * 0.5f - 16.0f,
               26, 600, RGB(241, 245, 249), 0, 0, ALIGN_CENTER);

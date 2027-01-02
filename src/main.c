@@ -6,6 +6,7 @@
 #include "platform/plat.h"
 #include "platform/mem.h"
 #include "core/app.h"
+#include "core/stremio.h"
 #include "core/keys.h"
 #include "core/net.h"
 #include "core/store.h"
@@ -135,6 +136,14 @@ int main(int argc, char **argv) {
         player_checkpoint();
         store_writes_wait();
         store_flush();
+      }
+      if (ev.type == SDL_APP_DIDENTERFOREGROUND) {
+        static Uint32 lastAddonSyncMs = 0;
+        Uint32 nowSync = SDL_GetTicks();
+        if (stremio_has_auth() && (lastAddonSyncMs == 0 || (Uint32)(nowSync - lastAddonSyncMs) >= 300000u)) {
+          lastAddonSyncMs = nowSync;
+          stremio_sync_addons(NULL, NULL);
+        }
       }
       if (ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP) {
         int k = plat_map_key(&ev.key);

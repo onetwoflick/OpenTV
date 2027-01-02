@@ -1,3 +1,6 @@
+3.2.18-beta.40  ·  185
+Polish & Binge Flow: add Cache-Control: no-cache to updater checks so Stable updates never hit stale CDN responses; wire 32-entry cacheMaxAge /meta/ cache into series details & catalogs; auto-sync Stremio addons quietly on app resume (5 min cooldown); seamless Stremio bingeGroup next-episode auto-play with automatic fallback; one-click Mark Season Watched / Unwatched toggle on the season tab bar.
+
 3.2.18-beta.39  ·  183
 Gentler VLC-like VOD buffering (4s start / 4s rebuffer instead of 8s pauses) with deeper warm-socket buffer window (60s min / 150s max / 15s back buffer, still capped at 48MB on 2GB TVs) so small skips stay instant without re-triggering server pacing.
 

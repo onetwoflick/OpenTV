@@ -488,28 +488,42 @@ void catalog_fetch(const char *section, int skip, const char *searchQuery, Catal
 }
 
 typedef struct {
+  char cacheKey[256];
   void (*cb)(int ok, const char *title, const char *plot, const char *poster, const char *bg, void *ud);
   void *ud;
 } MetaCtx;
+
+static void dispatch_meta_json(const cJSON *j,
+                               void (*cb)(int ok, const char *title, const char *plot, const char *poster, const char *bg, void *ud),
+                               void *ud) {
+  const cJSON *m = j ? cJSON_GetObjectItem(j, "meta") : NULL;
+  if (cJSON_IsObject(m) && cb) {
+    const cJSON *nm = cJSON_GetObjectItem(m, "name");
+    const cJSON *ds = cJSON_GetObjectItem(m, "description");
+    const cJSON *ps = cJSON_GetObjectItem(m, "poster");
+    const cJSON *bg = cJSON_GetObjectItem(m, "background");
+    cb(1,
+       cJSON_IsString(nm) ? nm->valuestring : "",
+       cJSON_IsString(ds) ? ds->valuestring : "",
+       cJSON_IsString(ps) ? ps->valuestring : "",
+       cJSON_IsString(bg) ? bg->valuestring : "",
+       ud);
+  } else if (cb) {
+    cb(0, "", "", "", "", ud);
+  }
+}
 
 static void on_meta_resp(int st, const unsigned char *body, size_t len, void *ud) {
   (void)len;
   MetaCtx *mc = ud;
   if (st >= 200 && st < 300 && body) {
     cJSON *j = net_json(body);
-    const cJSON *m = j ? cJSON_GetObjectItem(j, "meta") : NULL;
-    if (cJSON_IsObject(m)) {
-      const cJSON *nm = cJSON_GetObjectItem(m, "name");
-      const cJSON *ds = cJSON_GetObjectItem(m, "description");
-      const cJSON *ps = cJSON_GetObjectItem(m, "poster");
-      const cJSON *bg = cJSON_GetObjectItem(m, "background");
-      if (mc->cb) mc->cb(1,
-                         cJSON_IsString(nm) ? nm->valuestring : "",
-                         cJSON_IsString(ds) ? ds->valuestring : "",
-                         cJSON_IsString(ps) ? ps->valuestring : "",
-                         cJSON_IsString(bg) ? bg->valuestring : "",
-                         mc->ud);
-      if (j) net_json_free(j);
+    if (j && cJSON_IsObject(cJSON_GetObjectItem(j, "meta"))) {
+      const cJSON *ma = cJSON_GetObjectItem(j, "cacheMaxAge");
+      int ttl = (cJSON_IsNumber(ma) && ma->valuedouble > 0) ? (int)ma->valuedouble : 0;
+      stremio_meta_cache_put(mc->cacheKey, (const char *)body, ttl);
+      dispatch_meta_json(j, mc->cb, mc->ud);
+      net_json_free(j);
       free(mc);
       return;
     }
@@ -526,11 +540,24 @@ void catalog_fetch_meta(const char *baseUrl, const char *query, const char *type
     if (cb) cb(0, "", "", "", "", ud);
     return;
   }
+  char cacheKey[256];
+  snprintf(cacheKey, sizeof cacheKey, "%.100s|%s|%s", baseUrl, type, id);
+  const char *cached = stremio_meta_cache_get(cacheKey);
+  if (cached) {
+    cJSON *j = cJSON_Parse(cached);
+    if (j) {
+      dispatch_meta_json(j, cb, ud);
+      cJSON_Delete(j);
+      return;
+    }
+  }
   char encId[256], path[512], url[2560];
   url_encode_seg(id, encId, sizeof encId);
   snprintf(path, sizeof path, "/meta/%s/%s.json", type, encId);
   stremio_build_url(baseUrl, query, path, url, sizeof url);
   MetaCtx *mc = calloc(1, sizeof *mc);
+  if (!mc) { if (cb) cb(0, "", "", "", "", ud); return; }
+  snprintf(mc->cacheKey, sizeof mc->cacheKey, "%s", cacheKey);
   mc->cb = cb; mc->ud = ud;
   net_get_timeout(url, 12000, on_meta_resp, mc);
 }
